@@ -1,0 +1,2249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#B71C1C" />
+  <meta name="description" content="GharSewa - Home services and property rentals across Kathmandu Valley" />
+  <title>GharSewa 🏠</title>
+
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;700;800&family=Noto+Sans+Devanagari:wght@400;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- React + ReactDOM + Babel (CDN, no build needed) -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      background: #F5F5F5;
+      font-family: 'Mukta', 'Noto Sans Devanagari', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    /* Range input styling */
+    input[type="range"] { cursor: pointer; }
+    /* Scrollbar hide for horizontal scroll rows */
+    ::-webkit-scrollbar { display: none; }
+    * { scrollbar-width: none; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script>
+    // ── localStorage polyfill matching the window.storage API used in the app ──
+    window.storage = {
+      get: async function(key) {
+        try {
+          const val = localStorage.getItem(key);
+          if (val === null) throw new Error('Key not found: ' + key);
+          return { key, value: val };
+        } catch(e) { throw e; }
+      },
+      set: async function(key, value) {
+        try {
+          localStorage.setItem(key, value);
+          return { key, value };
+        } catch(e) { return null; }
+      },
+      delete: async function(key) {
+        try {
+          localStorage.removeItem(key);
+          return { key, deleted: true };
+        } catch(e) { return null; }
+      },
+      list: async function(prefix) {
+        try {
+          const keys = Object.keys(localStorage).filter(k => !prefix || k.startsWith(prefix));
+          return { keys, prefix };
+        } catch(e) { return { keys: [] }; }
+      }
+    };
+  </script>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+
+
+// ─── CONSTANTS ────────────────────────────────────────────────────────────────
+const POINTS_PER_NPR = 0.1, POINTS_TO_NPR = 0.5, COMMISSION = 0.10, TDS = 0.015, VAT = 0.13;
+const REF_YOU = 200, REF_FRIEND = 100, MIN_PAYOUT = 500;
+const PROMO_CODES = { "GHARSEWA200":200, "WELCOME100":100, "DASHAIN150":150, "TIHAR200":200, "NEWUSER50":50, "RENT500":500, "VILLA1000":1000 };
+
+// ─── RENTAL CONSTANTS ─────────────────────────────────────────────────────────
+const RENTAL_TYPES = [
+  { id:"all",       label:"All Types",      labelNe:"सबै",         icon:"🏘️" },
+  { id:"room",      label:"Single Room",    labelNe:"एकल कोठा",    icon:"🛏️" },
+  { id:"apartment", label:"Apartment",      labelNe:"अपार्टमेन्ट", icon:"🏢" },
+  { id:"house",     label:"Whole House",    labelNe:"पूरा घर",     icon:"🏠" },
+  { id:"villa",     label:"Villa",          labelNe:"भिला",        icon:"🏡" },
+  { id:"pg",        label:"PG / Hostel",    labelNe:"पिजी/होस्टेल",icon:"🛋️" },
+  { id:"cottage",   label:"Cottage",        labelNe:"कटेज",        icon:"🌲" },
+  { id:"office",    label:"Office Space",   labelNe:"अफिस स्पेस",  icon:"🏗️" },
+];
+
+const RENTAL_DURATIONS = [
+  { id:"daily",   label:"Per Day",   labelNe:"प्रति दिन",  min:1,  icon:"📅" },
+  { id:"weekly",  label:"Per Week",  labelNe:"प्रति हप्ता", min:1,  icon:"📆" },
+  { id:"monthly", label:"Per Month", labelNe:"प्रति महिना", min:1,  icon:"🗓️" },
+];
+
+const RENTAL_AMENITIES_ALL = ["WiFi","Parking","Furnished","Water 24/7","Kitchen","AC","Hot Water","CCTV","Generator","Garden","Balcony","Washing Machine","Refrigerator","TV","Security Guard","Lift","Gym","Swimming Pool","Pet Friendly","Quiet Area"];
+
+const RENTALS = [
+  {
+    id: "R001", type:"room", title:"Cozy Single Room", titleNe:"सुन्दर एकल कोठा",
+    area:"thamel", address:"Thamel Marg, Ward 16, Kathmandu",
+    floors:3, bedrooms:1, bathrooms:1, area_sqft:180,
+    dailyRate:700, weeklyRate:4000, monthlyRate:12000,
+    rating:4.7, reviewCount:34, available:true,
+    image:"🛏️", images:["🛏️","🪟","🚿"],
+    amenities:["WiFi","Furnished","Hot Water","Water 24/7"],
+    description:"Bright, fully furnished single room on the 2nd floor with great natural light. Walking distance to Thamel restaurants and shops. Perfect for solo travelers and students.",
+    host:"Bikash Shrestha", hostPhone:"9841234567", verified:true,
+    rules:["No smoking","No pets","No loud music after 9PM"],
+    minStay:{ daily:1, weekly:1, monthly:1 },
+  },
+  {
+    id: "R002", type:"apartment", title:"Modern 2BHK Apartment", titleNe:"आधुनिक २ बेडरुम अपार्टमेन्ट",
+    area:"baneshwor", address:"Baneshwor Height, Ward 34, Kathmandu",
+    floors:7, bedrooms:2, bathrooms:2, area_sqft:850,
+    dailyRate:3500, weeklyRate:20000, monthlyRate:55000,
+    rating:4.8, reviewCount:28, available:true,
+    image:"🏢", images:["🏢","🛋️","🍳"],
+    amenities:["WiFi","Parking","Furnished","AC","Hot Water","Generator","CCTV","Lift","Balcony"],
+    description:"Spacious 2BHK apartment with stunning city views. Fully furnished with modern appliances. 24-hour water supply, backup generator. 5 min from Koteshwor ring road.",
+    host:"Sunita Maharjan", hostPhone:"9851234567", verified:true,
+    rules:["No smoking inside","Max 4 guests","Quiet hours 10PM–7AM"],
+    minStay:{ daily:1, weekly:1, monthly:1 },
+  },
+  {
+    id: "R003", type:"villa", title:"Luxury Nagarkot Villa", titleNe:"नागार्कोट लक्जरी भिला",
+    area:"bhaktapur", address:"Nagarkot View Road, Bhaktapur",
+    floors:2, bedrooms:4, bathrooms:3, area_sqft:2800,
+    dailyRate:15000, weeklyRate:90000, monthlyRate:250000,
+    rating:4.9, reviewCount:67, available:true,
+    image:"🏡", images:["🏡","🌄","🏊"],
+    amenities:["WiFi","Parking","Furnished","AC","Hot Water","Garden","Balcony","CCTV","Security Guard","Swimming Pool","TV","Refrigerator","Washing Machine"],
+    description:"Breathtaking Himalayan-view villa in Nagarkot. 4 bedrooms, private garden, outdoor deck. Perfect for family getaways, corporate retreats, or celebrations. Chef service available.",
+    host:"Rajendra Tamang", hostPhone:"9861234567", verified:true,
+    rules:["No loud parties","No smoking inside","Shoes off at entrance"],
+    minStay:{ daily:2, weekly:1, monthly:1 },
+  },
+  {
+    id: "R004", type:"house", title:"3BHK Family Home", titleNe:"३ बेडरुम पारिवारिक घर",
+    area:"lalitpur", address:"Jawalakhel, Lalitpur",
+    floors:2, bedrooms:3, bathrooms:2, area_sqft:1800,
+    dailyRate:6000, weeklyRate:35000, monthlyRate:90000,
+    rating:4.7, reviewCount:19, available:true,
+    image:"🏠", images:["🏠","🌿","🚗"],
+    amenities:["WiFi","Parking","Water 24/7","Kitchen","Garden","CCTV","Washing Machine","Refrigerator","TV"],
+    description:"Traditional Newari-style home modernised for comfort. 3 bedrooms, large kitchen, private garden. Ideal for families relocating to Lalitpur. Close to Patan Durbar Square.",
+    host:"Kamala Pradhan", hostPhone:"9871234567", verified:true,
+    rules:["Family/couples only","No sub-letting","Monthly payment in advance"],
+    minStay:{ daily:2, weekly:1, monthly:3 },
+  },
+  {
+    id: "R005", type:"pg", title:"Premium PG for Working Professionals", titleNe:"वर्किङ प्रोफेशनलका लागि PG",
+    area:"chabahil", address:"Chabahil Chowk, Ward 7, Kathmandu",
+    floors:4, bedrooms:1, bathrooms:1, area_sqft:120,
+    dailyRate:500, weeklyRate:2800, monthlyRate:9000,
+    rating:4.5, reviewCount:52, available:true,
+    image:"🛋️", images:["🛋️","🍽️","📚"],
+    amenities:["WiFi","Furnished","Hot Water","Water 24/7","Generator","CCTV","TV"],
+    description:"Safe and affordable PG accommodation with meals available. Attached bathroom, study table, wardrobe. Common kitchen, TV lounge. Walking distance to Chabahil bus stop.",
+    host:"Hari Koirala", hostPhone:"9841122334", verified:true,
+    rules:["Single occupancy only","No smoking","Gate closes at 10PM"],
+    minStay:{ daily:7, weekly:1, monthly:1 },
+  },
+  {
+    id: "R006", type:"room", title:"Budget Room Near Pashupatinath", titleNe:"पशुपतिनाथ नजिक बजेट कोठा",
+    area:"chabahil", address:"Gaushala Road, Chabahil, Kathmandu",
+    floors:2, bedrooms:1, bathrooms:1, area_sqft:140,
+    dailyRate:450, weeklyRate:2500, monthlyRate:7500,
+    rating:4.3, reviewCount:21, available:true,
+    image:"🛏️", images:["🛏️","🪟"],
+    amenities:["Water 24/7","Hot Water","WiFi"],
+    description:"Clean, affordable room near Pashupatinath temple. Shared kitchen available. Great for pilgrims, students, and budget travelers.",
+    host:"Sita Gurung", hostPhone:"9865443322", verified:true,
+    rules:["No late guests","Shared kitchen use with care"],
+    minStay:{ daily:1, weekly:1, monthly:1 },
+  },
+  {
+    id: "R007", type:"apartment", title:"Studio Apartment — New Road", titleNe:"स्टुडियो अपार्टमेन्ट — नयाँ सडक",
+    area:"newroad", address:"Indra Chowk Area, New Road, Kathmandu",
+    floors:5, bedrooms:1, bathrooms:1, area_sqft:400,
+    dailyRate:2000, weeklyRate:11000, monthlyRate:28000,
+    rating:4.6, reviewCount:15, available:false,
+    image:"🏢", images:["🏢","🛁","🌆"],
+    amenities:["WiFi","Furnished","AC","Hot Water","CCTV","Lift","Balcony","TV"],
+    description:"Modern studio apartment in the heart of Kathmandu. Fully furnished with city views. Walking distance to Durbar Square, shopping, and restaurants.",
+    host:"Deepak Shrestha", hostPhone:"9812233445", verified:true,
+    rules:["No smoking","No pets","2 guests max"],
+    minStay:{ daily:1, weekly:1, monthly:1 },
+  },
+  {
+    id: "R008", type:"cottage", title:"Hillside Cottage Retreat", titleNe:"हिलसाइड कटेज",
+    area:"kirtipur", address:"Kirtipur Hills, Kathmandu Valley",
+    floors:1, bedrooms:2, bathrooms:1, area_sqft:600,
+    dailyRate:4500, weeklyRate:26000, monthlyRate:65000,
+    rating:4.9, reviewCount:43, available:true,
+    image:"🌲", images:["🌲","🌄","🏡"],
+    amenities:["WiFi","Parking","Hot Water","Kitchen","Garden","Balcony","TV","BBQ Area"],
+    description:"Charming hillside cottage with panoramic valley views. 2 bedrooms, full kitchen, private garden with BBQ area. Perfect for weekends, family holidays, or long stays.",
+    host:"Mina Sthapit", hostPhone:"9823344556", verified:true,
+    rules:["No loud music after 9PM","Respect the garden","Min 2-night stay"],
+    minStay:{ daily:2, weekly:1, monthly:1 },
+  },
+  {
+    id: "R009", type:"house", title:"5BHK Whole House — Koteshwor", titleNe:"कोटेश्वर ५ बेडरुम घर",
+    area:"koteshwor", address:"Koteshwor Marg, Ring Road Area",
+    floors:3, bedrooms:5, bathrooms:3, area_sqft:3200,
+    dailyRate:10000, weeklyRate:55000, monthlyRate:130000,
+    rating:4.6, reviewCount:11, available:true,
+    image:"🏠", images:["🏠","🌿","🚗"],
+    amenities:["WiFi","Parking","Water 24/7","Kitchen","Garden","CCTV","Generator","Washing Machine","Refrigerator","TV","Security Guard"],
+    description:"Large 5-bedroom house ideal for big families or group stays. Private compound, car parking for 3 vehicles, standby generator. Close to ring road and shopping malls.",
+    host:"Gopal Bhandari", hostPhone:"9834455667", verified:true,
+    rules:["No commercial use","No sub-letting","Caretaker on premises"],
+    minStay:{ daily:3, weekly:1, monthly:2 },
+  },
+  {
+    id: "R010", type:"villa", title:"Poolside Villa — Budhanilkantha", titleNe:"बुढानीलकण्ठ पुलसाइड भिला",
+    area:"balaju", address:"Budhanilkantha Road, North Kathmandu",
+    floors:2, bedrooms:6, bathrooms:4, area_sqft:4500,
+    dailyRate:30000, weeklyRate:180000, monthlyRate:450000,
+    rating:5.0, reviewCount:29, available:true,
+    image:"🏡", images:["🏡","🏊","🌄"],
+    amenities:["WiFi","Parking","Furnished","AC","Hot Water","Garden","Swimming Pool","CCTV","Security Guard","Gym","TV","Refrigerator","Washing Machine","Chef Available","Lift"],
+    description:"Premium 6-bedroom poolside villa with Himalayan views. Private pool, gym, landscaped garden, and dedicated staff. Perfect for weddings, corporate events, or luxury family stays.",
+    host:"Prem Thapa", hostPhone:"9845566778", verified:true,
+    rules:["Events require advance approval","No loud parties after 11PM","Non-smoking indoors"],
+    minStay:{ daily:2, weekly:1, monthly:1 },
+  },
+  {
+    id: "R011", type:"office", title:"Shared Office Space — Thamel", titleNe:"शेयर्ड अफिस स्पेस — थमेल",
+    area:"thamel", address:"Thamel North, Business Zone",
+    floors:4, bedrooms:0, bathrooms:2, area_sqft:500,
+    dailyRate:1500, weeklyRate:8000, monthlyRate:22000,
+    rating:4.7, reviewCount:18, available:true,
+    image:"🏗️", images:["🏗️","💼","🖥️"],
+    amenities:["WiFi","AC","CCTV","Lift","Parking","Generator","Hot Water"],
+    description:"Professional co-working and private office space in the heart of Thamel. High-speed fiber internet, meeting room access, reception service. Ideal for startups and freelancers.",
+    host:"Nirmal Joshi", hostPhone:"9856677889", verified:true,
+    rules:["Business use only","Professional conduct","24/7 access for monthly tenants"],
+    minStay:{ daily:1, weekly:1, monthly:1 },
+  },
+  {
+    id: "R012", type:"apartment", title:"3BHK Family Apartment — Patan", titleNe:"पाटन ३ बेडरुम पारिवारिक अपार्टमेन्ट",
+    area:"patan", address:"Mangal Bazar Area, Patan, Lalitpur",
+    floors:6, bedrooms:3, bathrooms:2, area_sqft:1200,
+    dailyRate:5000, weeklyRate:28000, monthlyRate:70000,
+    rating:4.8, reviewCount:36, available:true,
+    image:"🏢", images:["🏢","🌆","🛋️"],
+    amenities:["WiFi","Parking","Furnished","Hot Water","Generator","CCTV","Lift","Balcony","TV","Refrigerator","Washing Machine","AC"],
+    description:"Spacious 3BHK apartment with beautiful courtyard views. Fully furnished, modular kitchen, 2 covered parking. Minutes from Patan Durbar Square, hospitals, and schools.",
+    host:"Anita Dangol", hostPhone:"9867788990", verified:true,
+    rules:["Family preferred","No smoking","Monthly advance required"],
+    minStay:{ daily:2, weekly:1, monthly:1 },
+  },
+];
+
+const SERVICES = [
+  { id:"plumbing",  icon:"🔧", label:"Plumbing Repair",        labelNe:"धारा/पाइप मर्मत",    group:"water",       priceFrom:500,  priceTo:2000,  priceType:"job" },
+  { id:"bathroom",  icon:"🚿", label:"Bathroom Fitting",       labelNe:"बाथरुम फिटिङ",       group:"water",       priceFrom:1500, priceTo:5000,  priceType:"job" },
+  { id:"tankcleaning",icon:"🪣",label:"Water Tank Cleaning",   labelNe:"पानी ट्याङ्की सफाई", group:"water",       priceFrom:1000, priceTo:3000,  priceType:"tank" },
+  { id:"drain",     icon:"🌊", label:"Drain Unblocking",       labelNe:"ढल सफाई",            group:"water",       priceFrom:500,  priceTo:2000,  priceType:"job" },
+  { id:"geyser",    icon:"♨️", label:"Geyser / Water Heater",  labelNe:"गिजर मर्मत",         group:"water",       priceFrom:500,  priceTo:2500,  priceType:"job" },
+  { id:"electrical",icon:"⚡", label:"Electrical Wiring",      labelNe:"बिजुली तार जडान",    group:"electrical",  priceFrom:500,  priceTo:3000,  priceType:"job" },
+  { id:"lighting",  icon:"💡", label:"Light/Fan Installation", labelNe:"बत्ती/पंखा जडान",    group:"electrical",  priceFrom:300,  priceTo:1000,  priceType:"item" },
+  { id:"inverter",  icon:"🔋", label:"Inverter/UPS Service",   labelNe:"इन्भर्टर/UPS मर्मत", group:"electrical",  priceFrom:500,  priceTo:2000,  priceType:"job" },
+  { id:"solar",     icon:"☀️", label:"Solar Panel Service",    labelNe:"सोलार प्यानल",       group:"electrical",  priceFrom:1000, priceTo:5000,  priceType:"job" },
+  { id:"furniture", icon:"🪑", label:"Furniture Repair",       labelNe:"फर्निचर मर्मत",      group:"furniture",   priceFrom:500,  priceTo:3000,  priceType:"item" },
+  { id:"carpentry", icon:"🪚", label:"Carpentry/Woodwork",     labelNe:"काठको काम",          group:"furniture",   priceFrom:800,  priceTo:5000,  priceType:"job" },
+  { id:"doorwindow",icon:"🚪", label:"Door/Window Repair",     labelNe:"ढोका/झ्याल मर्मत",  group:"furniture",   priceFrom:500,  priceTo:2500,  priceType:"job" },
+  { id:"cleaning",  icon:"🧹", label:"Home Deep Cleaning",     labelNe:"घर सफाई (डिप)",      group:"cleaning",    priceFrom:2000, priceTo:6000,  priceType:"session" },
+  { id:"pestcontrol",icon:"🪲",label:"Pest Control",           labelNe:"कीरा नियन्त्रण",     group:"cleaning",    priceFrom:1500, priceTo:5000,  priceType:"home" },
+  { id:"carpet",    icon:"🧺", label:"Carpet/Sofa Shampooing", labelNe:"कार्पेट धुलाई",      group:"cleaning",    priceFrom:500,  priceTo:3000,  priceType:"item" },
+  { id:"ac",        icon:"❄️", label:"AC Repair/Service",      labelNe:"एसी मर्मत/सर्भिस",   group:"appliance",   priceFrom:800,  priceTo:3000,  priceType:"job" },
+  { id:"fridge",    icon:"🧊", label:"Refrigerator Repair",    labelNe:"फ्रिज मर्मत",        group:"appliance",   priceFrom:500,  priceTo:2500,  priceType:"job" },
+  { id:"washing",   icon:"👕", label:"Washing Machine Repair", labelNe:"वासिङ मेसिन मर्मत",  group:"appliance",   priceFrom:500,  priceTo:2000,  priceType:"job" },
+  { id:"painting",  icon:"🎨", label:"Wall Painting",          labelNe:"रंगरोगन",            group:"construction",priceFrom:1500, priceTo:8000,  priceType:"sqft" },
+  { id:"tiling",    icon:"🪨", label:"Tile/Flooring Work",     labelNe:"टाइल/भुइँ काम",      group:"construction",priceFrom:1200, priceTo:6000,  priceType:"sqft" },
+  { id:"cctv",      icon:"📹", label:"CCTV Installation",      labelNe:"क्यामेरा जडान",      group:"security",    priceFrom:2000, priceTo:8000,  priceType:"setup" },
+  { id:"moving",    icon:"🚛", label:"Home Shifting/Moving",   labelNe:"सामान सार्ने सेवा",   group:"outdoor",     priceFrom:2500, priceTo:8000,  priceType:"move" },
+  { id:"gardening", icon:"🌿", label:"Gardening/Landscaping",  labelNe:"बगैँचा मर्मत",       group:"outdoor",     priceFrom:500,  priceTo:3000,  priceType:"session" },
+];
+
+const SERVICE_GROUPS = [
+  { id:"water",       label:"Water & Plumbing",  icon:"💧", color:"#1565C0" },
+  { id:"electrical",  label:"Electrical",        icon:"⚡", color:"#F57F17" },
+  { id:"furniture",   label:"Furniture & Wood",  icon:"🪑", color:"#5D4037" },
+  { id:"cleaning",    label:"Cleaning",          icon:"🧹", color:"#2D6A4F" },
+  { id:"appliance",   label:"Appliance Repair",  icon:"🔧", color:"#6A1B9A" },
+  { id:"construction",label:"Construction",      icon:"🏗️", color:"#E65100" },
+  { id:"security",    label:"Security",          icon:"🔒", color:"#C62828" },
+  { id:"outdoor",     label:"Outdoor & Moving",  icon:"🌿", color:"#1B5E20" },
+];
+
+const AREAS = [
+  { id:"thamel",    name:"Thamel",    nameNe:"थमेल" },
+  { id:"baneshwor", name:"Baneshwor", nameNe:"बानेश्वर" },
+  { id:"newroad",   name:"New Road",  nameNe:"नयाँ सडक" },
+  { id:"lalitpur",  name:"Lalitpur",  nameNe:"ललितपुर" },
+  { id:"bhaktapur", name:"Bhaktapur", nameNe:"भक्तपुर" },
+  { id:"patan",     name:"Patan",     nameNe:"पाटन" },
+  { id:"koteshwor", name:"Koteshwor", nameNe:"कोटेश्वर" },
+  { id:"balaju",    name:"Balaju",    nameNe:"बालाजु" },
+  { id:"chabahil",  name:"Chabahil",  nameNe:"चाबहिल" },
+  { id:"kirtipur",  name:"Kirtipur",  nameNe:"कीर्तिपुर" },
+];
+
+const SUB_PLANS = [
+  { id:"basic",    name:"Basic",    nameNe:"बेसिक",       price:500,  color:"#6B7280", bg:"#F9FAFB", features:["Profile listing","Up to 10 bookings/month","Email support","Basic badge"] },
+  { id:"standard", name:"Standard", nameNe:"स्ट्यान्डर्ड", price:1000, color:"#1565C0", bg:"#EFF6FF", recommended:true, features:["Priority listing","Unlimited bookings","SMS + Email","Pro badge","Analytics"] },
+  { id:"premium",  name:"Premium",  nameNe:"प्रिमियम",    price:2000, color:"#7B1FA2", bg:"#FAF5FF", features:["Top of search","Unlimited bookings","24/7 support","Elite badge","Full analytics"] },
+];
+
+const PROVIDERS = [
+  { id:1,  name:"Ram Bahadur Tamang",  nameNe:"राम बहादुर तामाङ", service:"plumbing",  rating:4.8, reviewCount:47,  jobs:234, price:800,  area:"thamel",    available:true,  image:"🔧", badge:"elite", exp:8,  bio:"Specialist in bathroom fitting & pipe repair.", skills:["Pipe Repair","Bathroom Fitting","Drain Unblocking"], portfolio:["🚿","🪣","🔩"], workingHours:{start:"7:00",end:"18:00"}, workingDays:[1,2,3,4,5,6] },
+  { id:2,  name:"Sita Sharma",         nameNe:"सीता शर्मा",        service:"cleaning",  rating:4.9, reviewCount:89,  jobs:456, price:600,  area:"baneshwor", available:true,  image:"🧹", badge:"elite", exp:5,  bio:"Deep cleaning specialist, eco-friendly.", skills:["Deep Cleaning","Carpet Shampooing","Disinfection"], portfolio:["🏠","🪟","🛁"], workingHours:{start:"8:00",end:"17:00"}, workingDays:[1,2,3,4,5] },
+  { id:3,  name:"Bikash Rai",          nameNe:"विकाश राई",         service:"electrical",rating:4.7, reviewCount:38,  jobs:189, price:1200, area:"bhaktapur", available:false, image:"⚡", badge:"pro",   exp:10, bio:"Licensed electrician. All brands.", skills:["Wiring","Solar Panel","Inverter"], portfolio:["💡","🔌","☀️"], workingHours:{start:"9:00",end:"19:00"}, workingDays:[1,2,3,4,5,6] },
+  { id:4,  name:"Kamala Gurung",       nameNe:"कमला गुरुङ",        service:"painting",  rating:4.6, reviewCount:24,  jobs:123, price:2500, area:"lalitpur",  available:true,  image:"🎨", badge:"basic", exp:6,  bio:"Interior/exterior painting, POP work.", skills:["Interior Paint","Exterior Paint","Texture Finish"], portfolio:["🏠","🎨","🖌️"], workingHours:{start:"8:00",end:"17:00"}, workingDays:[1,2,3,4,5,6] },
+  { id:5,  name:"Suresh KC",           nameNe:"सुरेश के.सी.",       service:"carpentry", rating:4.8, reviewCount:19,  jobs:87,  price:1500, area:"patan",     available:true,  image:"🪚", badge:"pro",   exp:12, bio:"Custom furniture & woodwork. 12 years.", skills:["Furniture Repair","Door/Window","False Ceiling"], portfolio:["🚪","🪑","📦"], workingHours:{start:"7:00",end:"16:00"}, workingDays:[1,2,3,4,5] },
+  { id:6,  name:"Dinesh Maharjan",     nameNe:"दिनेश महर्जन",      service:"ac",        rating:4.7, reviewCount:62,  jobs:312, price:2000, area:"koteshwor", available:true,  image:"❄️", badge:"elite", exp:9,  bio:"AC installation & repair. All brands.", skills:["AC Install","AC Repair","Gas Refill"], portfolio:["❄️","🔧","⚙️"], workingHours:{start:"8:00",end:"20:00"}, workingDays:[1,2,3,4,5,6,0] },
+  { id:7,  name:"Hari Prasad Oli",     nameNe:"हरि प्रसाद ओली",    service:"tiling",    rating:4.8, reviewCount:41,  jobs:167, price:1800, area:"baneshwor", available:true,  image:"🪨", badge:"elite", exp:11, bio:"Floor & wall tiling, marble work.", skills:["Floor Tiling","Wall Tiling","Bathroom Fitting"], portfolio:["🪨","🛁","🏠"], workingHours:{start:"8:00",end:"17:00"}, workingDays:[1,2,3,4,5] },
+  { id:8,  name:"Rajan Poudel",        nameNe:"राजन पौडेल",        service:"solar",     rating:4.9, reviewCount:55,  jobs:203, price:2000, area:"lalitpur",  available:true,  image:"☀️", badge:"elite", exp:9,  bio:"Solar panel installation & maintenance.", skills:["Solar Install","Maintenance","Inverter Setup"], portfolio:["☀️","🔋","⚡"], workingHours:{start:"8:00",end:"18:00"}, workingDays:[1,2,3,4,5,6] },
+];
+
+const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const LEVELS = [
+  { name:"Bronze",  nameNe:"कांस्य",   min:0,    color:"#CD7F32", bg:"#FFF3E0", icon:"🥉" },
+  { name:"Silver",  nameNe:"रजत",     min:500,  color:"#9E9E9E", bg:"#F5F5F5", icon:"🥈" },
+  { name:"Gold",    nameNe:"सुवर्ण",   min:1500, color:"#F4A636", bg:"#FFFDE7", icon:"🥇" },
+  { name:"Platinum",nameNe:"प्लेटिनम", min:3000, color:"#1565C0", bg:"#E3F2FD", icon:"💎" },
+];
+const STATUS_LABEL = { upcoming:"Upcoming", confirmed:"Confirmed", en_route:"En Route", in_progress:"In Progress", completed:"Completed", cancelled:"Cancelled" };
+const STATUS_ICON  = { upcoming:"📋", confirmed:"✅", en_route:"🛵", in_progress:"🔧", completed:"🎉", cancelled:"❌" };
+const STATUS_COLOR = { upcoming:["#E3F2FD","#1565C0"], confirmed:["#E8F5E9","#2D6A4F"], en_route:["#FFF8E1","#F57F17"], in_progress:["#FFF3E0","#E65100"], completed:["#E8F5E9","#2D6A4F"], cancelled:["#FFEBEE","#C62828"] };
+
+const getLevel  = pts => [...LEVELS].reverse().find(l => pts >= l.min) || LEVELS[0];
+const getNextLv = pts => LEVELS.find(l => l.min > pts);
+const genCode   = phone => "GS" + (phone || "0000").slice(-4).toUpperCase() + Math.floor(Math.random() * 90 + 10);
+const fmt       = n => "NPR " + (n || 0).toLocaleString();
+
+const CANCEL_REASONS = [
+  { id:"schedule",  label:"Schedule changed" },
+  { id:"found",     label:"Found another provider" },
+  { id:"expensive", label:"Too expensive" },
+  { id:"emergency", label:"Personal emergency" },
+  { id:"mistake",   label:"Booked by mistake" },
+  { id:"other",     label:"Other" },
+];
+const SUPPORT_CATS = [
+  { id:"booking",  label:"Booking Issue",       icon:"📅" },
+  { id:"payment",  label:"Payment Problem",     icon:"💳" },
+  { id:"provider", label:"Provider Complaint",  icon:"👷" },
+  { id:"refund",   label:"Refund Request",      icon:"💰" },
+  { id:"rental",   label:"Rental Issue",        icon:"🏠" },
+  { id:"other",    label:"Other",               icon:"💬" },
+];
+
+const getCancelRefund = date => {
+  const h = (new Date(date) - new Date()) / 3600000;
+  if (h >= 24) return { pct:100, label:"Full Refund",  color:"#2D6A4F" };
+  if (h >= 6)  return { pct:50,  label:"50% Refund",   color:"#E8660A" };
+  return              { pct:0,   label:"No Refund",    color:"#C0392B" };
+};
+
+const calcRentalTotal = (rental, durationType, qty) => {
+  if (!rental || !qty) return 0;
+  if (durationType === "daily")   return rental.dailyRate * qty;
+  if (durationType === "weekly")  return rental.weeklyRate * qty;
+  if (durationType === "monthly") return rental.monthlyRate * qty;
+  return 0;
+};
+
+// ─── COLORS ───────────────────────────────────────────────────────────────────
+const C = {
+  red:"#B71C1C", redL:"#E53935", orange:"#E8660A",
+  green:"#2D6A4F", greenBg:"#E8F5E9", greenBr:"#C8E6C9",
+  cream:"#FDF8F3", border:"#EDE0D4", text:"#2C1810",
+  muted:"#888", surface:"#FAF4EE", blue:"#1565C0", blueBg:"#E3F2FD",
+  purple:"#7B1FA2", purpleBg:"#F3E5F5", gold:"#F4A636",
+  teal:"#00695C", tealBg:"#E0F2F1", white:"#FFFFFF",
+  workerGreen:"#1B4332", workerL:"#2D6A4F",
+  // Rental theme
+  rentalPrimary:"#0D47A1", rentalDark:"#1565C0", rentalLight:"#E3F2FD",
+  rentalAccent:"#FF6F00", rentalBr:"#BBDEFB",
+};
+
+const T = {
+  en:{ appName:"GharSewa", home:"Home", bookings:"Bookings", more:"More", login:"Login", book:"Book Now", viewProfile:"View Profile", from:"from", jobs:"jobs", available:"Available", busy:"Busy", noResults:"No providers found", cancelBooking:"Cancel Booking", upcoming:"Upcoming", completed:"Completed", cancelled:"Cancelled", noBookings:"No bookings yet.", howItWorks:"How It Works", about:"About", faq:"FAQ", contact:"Contact", rent:"Rent" },
+  ne:{ appName:"घरसेवा",  home:"गृह", bookings:"बुकिङ", more:"थप", login:"लगइन", book:"बुक गर्नुहोस्", viewProfile:"प्रोफाइल", from:"देखि", jobs:"काम", available:"उपलब्ध", busy:"व्यस्त", noResults:"सेवाप्रदायक फेला परेन", cancelBooking:"बुकिङ रद्द", upcoming:"आगामी", completed:"सम्पन्न", cancelled:"रद्द", noBookings:"बुकिङ छैन।", howItWorks:"कसरी काम गर्छ", about:"बारेमा", faq:"FAQ", contact:"सम्पर्क", rent:"भाडा" },
+};
+
+// ─── WORKER SHELL ─────────────────────────────────────────────────────────────
+function WorkerShell({ workerData, onLogout }) {
+  const [screen, setScreen]           = useState("dashboard");
+  const [bookings, setBookings]       = useState([
+    { id:"GS-W01", customer:"Rajesh M.", phone:"9841234567", service:"plumbing",  address:"Thamel, Ward 26",  date:new Date(Date.now()+3600000*2).toISOString(),   amount:1200, status:"upcoming",    note:"Leaking bathroom pipe" },
+    { id:"GS-W02", customer:"Sunita T.", phone:"9851234567", service:"electrical",address:"Baneshwor",        date:new Date(Date.now()+3600000*5).toISOString(),   amount:800,  status:"confirmed",   note:"Switch repair" },
+    { id:"GS-W03", customer:"Bikram R.", phone:"9861234567", service:"cleaning",  address:"Lalitpur",         date:new Date(Date.now()-3600000*24).toISOString(), amount:3500, status:"completed",   note:"Deep cleaning" },
+  ]);
+  const [notifs, setNotifs]           = useState([{ id:1, icon:"🆕", title:"New Booking!", body:"Rajesh M. booked Plumbing Repair — GS-W01", type:"success", read:false, time:"Now" }]);
+  const [pendingPay, setPendingPay]   = useState(2975);
+  const [vacationMode, setVacationMode] = useState(false);
+  const [availability, setAvailability] = useState({0:true,1:true,2:true,3:true,4:true,5:true,6:false});
+  const [workHours, setWorkHours]     = useState({start:"8:00",end:"18:00"});
+
+  const svc      = id => SERVICES.find(s => s.id === id);
+  const newReqs  = bookings.filter(b => b.status === "upcoming").length;
+  const unread   = notifs.filter(n => !n.read).length;
+
+  const updateStatus = (id, status) => {
+    const booking = bookings.find(b => b.id === id);
+    setBookings(prev => prev.map(b => b.id === id ? { ...b, status } : b));
+    if (status === "completed" && booking) {
+      setPendingPay(p => p + Math.round(booking.amount * (1 - COMMISSION - TDS)));
+    }
+  };
+
+  const pushWorker = (icon, title, body) => {
+    const n = { id:Date.now(), icon, title, body, read:false, time:new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}) };
+    setNotifs(prev => [n, ...prev].slice(0, 30));
+  };
+
+  const SC = {
+    app:    { fontFamily:"'Mukta','Noto Sans Devanagari',sans-serif", background:"#F0FBF5", minHeight:"100vh", maxWidth:430, margin:"0 auto" },
+    hdr:    { background:`linear-gradient(135deg,${C.workerGreen},${C.workerL})`, padding:"13px 16px", display:"flex", alignItems:"center", justifyContent:"space-between", position:"sticky", top:0, zIndex:400, boxShadow:"0 4px 14px rgba(27,67,50,.28)" },
+    card:   { margin:"0 14px 12px", background:C.white, borderRadius:18, padding:16, boxShadow:"0 2px 12px rgba(0,0,0,.05)", border:`1px solid ${C.greenBr}` },
+    btnP:   { background:`linear-gradient(135deg,${C.workerGreen},${C.workerL})`, border:"none", color:C.white, padding:"10px 0", borderRadius:11, fontSize:13, fontWeight:700, cursor:"pointer", fontFamily:"inherit", flex:1 },
+    btnA:   { background:`linear-gradient(135deg,#E8660A,#F57F17)`, border:"none", color:C.white, padding:"10px 0", borderRadius:11, fontSize:13, fontWeight:700, cursor:"pointer", fontFamily:"inherit", flex:1 },
+    btnS:   { background:C.greenBg, border:`1px solid ${C.greenBr}`, color:C.workerGreen, padding:"10px 0", borderRadius:11, fontSize:13, fontWeight:700, cursor:"pointer", fontFamily:"inherit", flex:1 },
+    btnR:   { background:"#FFEBEE", border:"1px solid #FFCDD2", color:C.red, padding:"10px 0", borderRadius:11, fontSize:13, fontWeight:700, cursor:"pointer", fontFamily:"inherit", flex:1 },
+    chip:   (bg, col) => ({ display:"inline-flex", alignItems:"center", padding:"2px 8px", borderRadius:12, fontSize:10, fontWeight:700, background:bg, color:col }),
+    irow:   { display:"flex", justifyContent:"space-between", padding:"8px 0", borderBottom:`1px solid ${C.greenBg}`, fontSize:13 },
+    fhdr:   { padding:"13px 16px", display:"flex", alignItems:"center", gap:10, borderBottom:`1px solid ${C.greenBr}`, background:C.white },
+    backBtn:{ background:"none", border:"none", fontSize:22, cursor:"pointer", padding:0, color:C.text },
+    tabBtn: a => ({ padding:"8px 14px", borderRadius:20, border:"none", background:a?C.workerGreen:C.greenBg, color:a?C.white:C.muted, fontWeight:700, fontSize:12, cursor:"pointer", fontFamily:"inherit" }),
+    inp:    { width:"100%", border:`1px solid ${C.greenBr}`, borderRadius:11, padding:"11px 13px", fontSize:14, fontFamily:"inherit", outline:"none", color:C.text, boxSizing:"border-box" },
+    lbl:    { fontSize:11, fontWeight:700, color:C.muted, marginBottom:7, textTransform:"uppercase" },
+    optItem:a => ({ padding:"12px 14px", borderRadius:13, border:a?`2px solid ${C.workerL}`:`1px solid ${C.greenBr}`, marginBottom:8, cursor:"pointer", fontSize:14, color:C.text, background:a?C.greenBg:C.white, display:"flex", justifyContent:"space-between", alignItems:"center" }),
+  };
+
+  const navItems = [
+    { id:"dashboard", icon:"🏠", lbl:"Home" },
+    { id:"earnings",  icon:"💰", lbl:"Earnings" },
+    { id:"schedule",  icon:"📅", lbl:"Schedule" },
+    { id:"notifs",    icon:"🔔", lbl:"Alerts", badge:unread },
+    { id:"more",      icon:"⚙️", lbl:"More" },
+  ];
+
+  return (
+    <div style={SC.app}>
+      <link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;700;800&display=swap" rel="stylesheet" />
+      <div style={SC.hdr}>
+        <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+          <span style={{ fontSize:22 }}>🏠</span>
+          <div>
+            <div style={{ fontSize:16, fontWeight:800, color:C.white }}>GharSewa</div>
+            <div style={{ fontSize:9, color:"rgba(255,255,255,.7)" }}>Worker App · 👷 {workerData?.name?.split(" ")[0]}</div>
+          </div>
+        </div>
+        <div style={{ display:"flex", gap:7, alignItems:"center" }}>
+          {newReqs > 0 && (
+            <div style={{ background:"#F4A636", borderRadius:20, padding:"3px 10px", fontSize:11, fontWeight:800, color:C.white }}>{newReqs} new</div>
+          )}
+          <div style={{ background:"rgba(255,255,255,.2)", borderRadius:10, padding:"4px 10px", display:"flex", alignItems:"center", gap:5 }}>
+            <div style={{ width:7, height:7, borderRadius:"50%", background:vacationMode?"#EF5350":"#69F0AE" }} />
+            <span style={{ fontSize:11, color:C.white, fontWeight:700 }}>{vacationMode ? "Away" : "Online"}</span>
+          </div>
+        </div>
+      </div>
+
+      <div style={{ paddingBottom:82 }}>
+        {screen === "dashboard" && (
+          <>
+            <div style={{ background:`linear-gradient(150deg,${C.workerGreen},${C.workerL},#40916C)`, padding:"18px 16px 22px" }}>
+              <div style={{ fontSize:20, fontWeight:800, color:C.white, marginBottom:4 }}>नमस्ते, {workerData?.name?.split(" ")[0] || "Worker"}! 👋</div>
+              <div style={{ fontSize:12, color:"rgba(255,255,255,.75)" }}>{workerData?.plan ? `📋 ${workerData.plan} Plan · Active` : "⚠️ Subscribe to go live"}</div>
+              <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", background:"rgba(255,255,255,.15)", borderRadius:12, padding:"10px 14px", marginTop:12 }}>
+                <div style={{ fontSize:13, color:C.white, fontWeight:700 }}>{vacationMode ? "🏖️ Vacation Mode" : "✅ Accepting Bookings"}</div>
+                <div style={{ width:44, height:24, borderRadius:12, background:vacationMode?"#EF5350":"#69F0AE", cursor:"pointer", position:"relative" }} onClick={() => setVacationMode(v => !v)}>
+                  <div style={{ width:20, height:20, borderRadius:"50%", background:C.white, position:"absolute", top:2, left:vacationMode?22:2, transition:"left .2s" }} />
+                </div>
+              </div>
+              <div style={{ display:"flex", gap:8, marginTop:12 }}>
+                {[[bookings.filter(b=>b.status==="upcoming").length,"New Requests","🆕"],[bookings.filter(b=>["confirmed","in_progress"].includes(b.status)).length,"Active","🔧"],[bookings.filter(b=>b.status==="completed").length,"Completed","✅"],[fmt(pendingPay),"Pending Pay","💰"]].map(([val,lbl,ic]) => (
+                  <div key={lbl} style={{ flex:1, background:"rgba(255,255,255,.2)", borderRadius:10, padding:"8px 4px", textAlign:"center" }}>
+                    <div style={{ fontSize:12, fontWeight:800, color:C.white }}>{ic}{val}</div>
+                    <div style={{ fontSize:8, color:"rgba(255,255,255,.7)", marginTop:1 }}>{lbl}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div style={{ fontSize:15, fontWeight:700, color:C.text, padding:"14px 16px 8px" }}>📋 Your Bookings</div>
+            {bookings.map(b => {
+              const s = svc(b.service);
+              const sc = STATUS_COLOR[b.status] || ["#F3F4F6","#6B7280"];
+              const net = Math.round(b.amount * (1 - COMMISSION - TDS));
+              return (
+                <div key={b.id} style={SC.card}>
+                  <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
+                    <div style={{ fontSize:11, color:C.muted, fontWeight:700 }}>{b.id}</div>
+                    <span style={SC.chip(sc[0], sc[1])}>{STATUS_ICON[b.status]} {STATUS_LABEL[b.status]}</span>
+                  </div>
+                  <div style={{ display:"flex", gap:11, alignItems:"flex-start" }}>
+                    <div style={{ width:42, height:42, background:`${C.workerL}18`, borderRadius:12, display:"flex", alignItems:"center", justifyContent:"center", fontSize:22, flexShrink:0 }}>{s?.icon || "🔧"}</div>
+                    <div style={{ flex:1 }}>
+                      <div style={{ fontSize:14, fontWeight:700, color:C.text }}>{s?.label}</div>
+                      <div style={{ fontSize:12, color:C.muted }}>👤 {b.customer} · 📞 {b.phone}</div>
+                      <div style={{ fontSize:12, color:C.muted }}>📍 {b.address}</div>
+                      <div style={{ fontSize:12, color:C.muted }}>📅 {new Date(b.date).toLocaleString()}</div>
+                      {b.note && <div style={{ fontSize:12, color:C.text, marginTop:3, background:"#F0FBF5", padding:"4px 8px", borderRadius:7 }}>📝 {b.note}</div>}
+                    </div>
+                  </div>
+                  <div style={{ display:"flex", justifyContent:"space-between", marginTop:8, padding:"7px 0", borderTop:`1px solid ${C.greenBg}` }}>
+                    <div><div style={{ fontSize:15, fontWeight:800, color:C.workerGreen }}>{fmt(b.amount)}</div><div style={{ fontSize:10, color:C.muted }}>Net: {fmt(net)}</div></div>
+                  </div>
+                  {b.status === "upcoming" && (
+                    <div style={{ display:"flex", gap:8, marginTop:8 }}>
+                      <button style={{ ...SC.btnP, fontSize:12 }} onClick={() => { updateStatus(b.id,"confirmed"); pushWorker("✅","Accepted",`Booking ${b.id} confirmed`); }}>✅ Accept</button>
+                      <button style={{ ...SC.btnR, fontSize:12 }} onClick={() => updateStatus(b.id,"cancelled")}>✕ Decline</button>
+                    </div>
+                  )}
+                  {b.status === "confirmed" && (
+                    <button style={{ ...SC.btnP, width:"100%", marginTop:8, fontSize:12 }} onClick={() => { updateStatus(b.id,"in_progress"); pushWorker("🔧","Job Started",`Booking ${b.id} in progress`); }}>🔧 Start Job</button>
+                  )}
+                  {b.status === "in_progress" && (
+                    <button style={{ ...SC.btnA, width:"100%", marginTop:8, fontSize:12, padding:11 }} onClick={() => { updateStatus(b.id,"completed"); pushWorker("🎉","Job Completed!",`Booking ${b.id} complete.`); }}>🎉 Mark Complete</button>
+                  )}
+                </div>
+              );
+            })}
+            <div style={{ height:100 }} />
+          </>
+        )}
+
+        {screen === "earnings" && (
+          <>
+            <div style={{ background:`linear-gradient(135deg,${C.workerGreen},${C.workerL})`, padding:"18px 16px 22px" }}>
+              <div style={{ fontSize:20, fontWeight:800, color:C.white }}>💰 My Earnings</div>
+              <div style={{ display:"flex", gap:10, marginTop:12 }}>
+                {[[fmt(bookings.filter(b=>b.status==="completed").reduce((s,b)=>s+b.amount,0)),"Total Earned"],[fmt(pendingPay),"Pending"],[bookings.filter(b=>b.status==="completed").length,"Jobs Done"]].map(([val,lbl]) => (
+                  <div key={lbl} style={{ flex:1, background:"rgba(255,255,255,.2)", borderRadius:12, padding:"10px 8px", textAlign:"center" }}>
+                    <div style={{ fontSize:13, fontWeight:800, color:C.white }}>{val}</div>
+                    <div style={{ fontSize:9, color:"rgba(255,255,255,.7)", marginTop:2 }}>{lbl}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div style={{ padding:"14px 14px 100px" }}>
+              <div style={{ ...SC.card, margin:"0 0 12px", background:C.greenBg, border:`1px solid ${C.greenBr}` }}>
+                <div style={{ fontSize:13, fontWeight:700, color:C.workerGreen, marginBottom:8 }}>Breakdown</div>
+                {[["Gross",fmt(pendingPay)],["Commission (10%)",`-${fmt(Math.round(pendingPay*COMMISSION))}`],["TDS (1.5%)",`-${fmt(Math.round(pendingPay*TDS))}`],["Net Payout",fmt(Math.round(pendingPay*(1-COMMISSION-TDS)))]].map(([k,v]) => (
+                  <div key={k} style={SC.irow}><span style={{ color:C.muted }}>{k}</span><span style={{ fontWeight:700, color:C.workerGreen }}>{v}</span></div>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+
+        {screen === "schedule" && (
+          <>
+            <div style={SC.fhdr}>
+              <button style={SC.backBtn} onClick={()=>setScreen("dashboard")}>←</button>
+              <div style={{ fontSize:16, fontWeight:700, color:C.text }}>📅 My Schedule</div>
+            </div>
+            <div style={{ padding:"12px 14px 0" }}>
+              <div style={{ background:C.white, borderRadius:18, padding:16, border:`1px solid ${C.greenBr}`, marginBottom:14 }}>
+                <div style={{ fontSize:14, fontWeight:700, color:C.text, marginBottom:12 }}>Working Days</div>
+                <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
+                  {DAYS.map((day, i) => (
+                    <div key={day} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"10px 12px", background:availability[i]?C.greenBg:C.white, borderRadius:10, border:`1px solid ${C.greenBr}` }}>
+                      <span style={{ fontSize:13, fontWeight:700, color:C.text }}>{day}</span>
+                      <div style={{ width:38, height:22, borderRadius:11, background:availability[i]?C.workerL:"#D1D5DB", cursor:"pointer", position:"relative" }} onClick={() => setAvailability(a => ({ ...a, [i]:!a[i] }))}>
+                        <div style={{ width:18, height:18, borderRadius:"50%", background:C.white, position:"absolute", top:2, left:availability[i]?18:2, transition:"left .2s" }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <button style={{ background:C.workerGreen, border:"none", color:C.white, padding:"13px 0", borderRadius:13, fontSize:15, fontWeight:800, cursor:"pointer", fontFamily:"inherit", width:"100%" }} onClick={() => setScreen("dashboard")}>💾 Save Schedule</button>
+            </div>
+            <div style={{ height:100 }} />
+          </>
+        )}
+
+        {screen === "notifs" && (
+          <>
+            <div style={{ background:`linear-gradient(135deg,${C.workerGreen},${C.workerL})`, padding:"16px 16px 20px" }}>
+              <div style={{ fontSize:20, fontWeight:800, color:C.white }}>🔔 Notifications</div>
+            </div>
+            <div style={{ padding:"12px 14px 0" }}>
+              {notifs.map(n => (
+                <div key={n.id} style={{ ...SC.card, margin:"0 0 10px", background:n.read?C.white:C.greenBg, cursor:"pointer" }} onClick={() => setNotifs(prev => prev.map(x => x.id===n.id ? { ...x, read:true } : x))}>
+                  <div style={{ display:"flex", gap:10 }}>
+                    <span style={{ fontSize:22 }}>{n.icon}</span>
+                    <div style={{ flex:1 }}>
+                      <div style={{ fontSize:13, fontWeight:700, color:C.text }}>{n.title}</div>
+                      <div style={{ fontSize:12, color:C.muted }}>{n.body}</div>
+                    </div>
+                    {!n.read && <div style={{ width:8, height:8, borderRadius:"50%", background:C.workerL, flexShrink:0, marginTop:4 }} />}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div style={{ height:100 }} />
+          </>
+        )}
+
+        {screen === "more" && (
+          <>
+            <div style={{ background:`linear-gradient(135deg,${C.workerGreen},${C.workerL})`, padding:"16px 16px 20px" }}>
+              <div style={{ fontSize:20, fontWeight:800, color:C.white }}>⚙️ More</div>
+            </div>
+            <div style={{ padding:14 }}>
+              <div style={{ background:"#FFEBEE", border:"1px solid #FFCDD2", borderRadius:16, padding:14 }}>
+                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                  <div style={{ fontSize:14, fontWeight:700, color:C.red }}>🚪 Sign Out</div>
+                  <button style={{ background:C.red, border:"none", color:C.white, padding:"8px 16px", borderRadius:10, fontSize:12, cursor:"pointer", fontFamily:"inherit", fontWeight:700 }} onClick={onLogout}>Logout</button>
+                </div>
+              </div>
+            </div>
+            <div style={{ height:100 }} />
+          </>
+        )}
+      </div>
+
+      <div style={{ position:"fixed", bottom:0, left:"50%", transform:"translateX(-50%)", width:"100%", maxWidth:430, background:C.white, borderTop:`1px solid ${C.greenBr}`, display:"flex", zIndex:500 }}>
+        {navItems.map(item => {
+          const active = screen === item.id || (item.id==="more" && ["more","profile"].includes(screen));
+          return (
+            <button key={item.id} style={{ flex:1, display:"flex", flexDirection:"column", alignItems:"center", gap:2, padding:"9px 0", cursor:"pointer", border:"none", background:"none", color:active?C.workerGreen:C.muted, position:"relative" }} onClick={() => setScreen(item.id)}>
+              <span style={{ fontSize:20 }}>{item.icon}</span>
+              {item.badge > 0 && <span style={{ position:"absolute", top:6, left:"50%", transform:"translateX(4px)", background:C.red, color:C.white, fontSize:9, fontWeight:800, borderRadius:10, padding:"1px 5px" }}>{item.badge}</span>}
+              <span style={{ fontSize:9, fontWeight:600 }}>{item.lbl}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ─── MAIN APP ─────────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════
+function GharSewa() {
+  const [appState,   setAppState]   = useState("loading");
+  const [user,       setUser]       = useState(null);
+  const [workerData, setWorkerData] = useState(null);
+  const [obStep, setObStep] = useState(1);
+  const [role,   setRole]   = useState(null);
+  const [form,   setForm]   = useState({ name:"", nameNe:"", phone:"", otp:"", otpSent:false });
+  const [wForm,  setWForm]  = useState({ service:"", area:"", price:"", exp:"", bio:"", plan:"standard", docUploaded:false, step:1 });
+  const [lang,   setLang]   = useState("ne");
+
+  // Services state
+  const [screen,         setScreen]         = useState("home");
+  const [filterSvc,      setFilterSvc]      = useState("all");
+  const [filterArea,     setFilterArea]     = useState("all");
+  const [filterGroup,    setFilterGroup]    = useState("all");
+  const [filterPriceMax, setFilterPriceMax] = useState(20000);
+  const [filterRating,   setFilterRating]   = useState(0);
+  const [query,          setQuery]          = useState("");
+  const [selProvider,    setSelProvider]    = useState(null);
+  const [bookStep,       setBookStep]       = useState(1);
+  const [bookDate,       setBookDate]       = useState("");
+  const [bookAddr,       setBookAddr]       = useState("Home - Lalitpur");
+  const [bookPay,        setBookPay]        = useState("esewa");
+  const [bookNote,       setBookNote]       = useState("");
+  const [usePoints,      setUsePoints]      = useState(false);
+  const [promoInput,     setPromoInput]     = useState("");
+  const [promoDisc,      setPromoDisc]      = useState(0);
+  const [promoMsg,       setPromoMsg]       = useState("");
+  const [bookings,       setBookings]       = useState([]);
+  const [saved,          setSaved]          = useState([]);
+  const [dashTab,        setDashTab]        = useState("bookings");
+  const [selBooking,     setSelBooking]     = useState(null);
+  const [cancelStep,     setCancelStep]     = useState(1);
+  const [cancelReason,   setCancelReason]   = useState(null);
+  const [reviewBooking,  setReviewBooking]  = useState(null);
+  const [reviewRating,   setReviewRating]   = useState(5);
+  const [reviewText,     setReviewText]     = useState("");
+  const [points,         setPoints]         = useState(0);
+  const [pointsHistory,  setPointsHistory]  = useState([]);
+  const [notifs,         setNotifs]         = useState([]);
+  const [myCode,         setMyCode]         = useState("");
+  const [referrals,      setReferrals]      = useState([]);
+  const [refCredits,     setRefCredits]     = useState(0);
+  const [codeInput,      setCodeInput]      = useState("");
+  const [codeMsg,        setCodeMsg]        = useState("");
+  const [tickets,        setTickets]        = useState([]);
+  const [supportTab,     setSupportTab]     = useState("new");
+  const [ticketCat,      setTicketCat]      = useState(null);
+  const [ticketDesc,     setTicketDesc]     = useState("");
+  const [ticketSent,     setTicketSent]     = useState(false);
+  const [faqOpen,        setFaqOpen]        = useState(null);
+
+  // ─── RENTAL STATE ──────────────────────────────────────────────────────────
+  const [homeTab,          setHomeTab]          = useState("services"); // "services" | "rentals"
+  const [rentalTypeFilter, setRentalTypeFilter] = useState("all");
+  const [rentalAreaFilter, setRentalAreaFilter] = useState("all");
+  const [rentalDuration,   setRentalDuration]   = useState("daily");
+  const [rentalPriceMax,   setRentalPriceMax]   = useState(50000);
+  const [rentalQuery,      setRentalQuery]       = useState("");
+  const [selRental,        setSelRental]         = useState(null);
+  const [rentalBookStep,   setRentalBookStep]    = useState(1);
+  const [rentalQty,        setRentalQty]         = useState(1);
+  const [rentalCheckIn,    setRentalCheckIn]     = useState("");
+  const [rentalCheckOut,   setRentalCheckOut]    = useState("");
+  const [rentalDurType,    setRentalDurType]     = useState("daily");
+  const [rentalPay,        setRentalPay]         = useState("esewa");
+  const [rentalNote,       setRentalNote]        = useState("");
+  const [rentalPromo,      setRentalPromo]       = useState("");
+  const [rentalPromoDisc,  setRentalPromoDisc]   = useState(0);
+  const [rentalPromoMsg,   setRentalPromoMsg]    = useState("");
+  const [savedRentals,     setSavedRentals]      = useState([]);
+  const [rentalBookings,   setRentalBookings]    = useState([]);
+
+  const ln    = lang === "en";
+  const t     = T[lang];
+  const lv    = getLevel(points);
+  const nextLv = getNextLv(points);
+  const prog  = nextLv ? Math.min(100, ((points - lv.min) / (nextLv.min - lv.min)) * 100) : 100;
+  const unread = notifs.filter(n => !n.read).length;
+
+  const ps = async (k, v) => { try { await window.storage.set(k, JSON.stringify(v)); } catch {} };
+
+  const loadCustomerData = async () => {
+    const load = async (k, setter) => {
+      try { const r = await window.storage.get(k); if (r) setter(JSON.parse(r.value)); } catch {}
+    };
+    await load("gs4_bookings",    setBookings);
+    await load("gs4_saved",       setSaved);
+    await load("gs4_points",      setPoints);
+    await load("gs4_phist",       setPointsHistory);
+    await load("gs4_notifs",      setNotifs);
+    await load("gs4_referrals",   setReferrals);
+    await load("gs4_refcr",       setRefCredits);
+    await load("gs4_tickets",     setTickets);
+    await load("gs4_savedRentals",setSavedRentals);
+    await load("gs4_rentalBkgs",  setRentalBookings);
+    try { const r = await window.storage.get("gs4_mycode"); if (r) setMyCode(r.value); } catch {}
+  };
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const appStateR = await window.storage.get("gs4_appstate");
+        const userR     = await window.storage.get("gs4_user");
+        const workerR   = await window.storage.get("gs4_worker");
+        if (appStateR && userR) {
+          const st = appStateR.value;
+          const u  = JSON.parse(userR.value);
+          if (st === "customer") {
+            setUser(u); setAppState("customer"); await loadCustomerData();
+          } else if (st === "worker" && workerR) {
+            setWorkerData(JSON.parse(workerR.value)); setAppState("worker");
+          } else {
+            setAppState("onboarding");
+          }
+        } else {
+          setAppState("onboarding");
+        }
+      } catch {
+        setAppState("onboarding");
+      }
+    })();
+  }, []); // eslint-disable-line
+
+  const push = (icon, title, body, type = "info") => {
+    const n = { id:Date.now(), icon, title, body, type, read:false, time:new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}) };
+    setNotifs(prev => { const next = [n, ...prev].slice(0, 30); ps("gs4_notifs", next); return next; });
+  };
+
+  const completeCustomerSignup = () => {
+    const code = genCode(form.phone);
+    const u    = { phone:form.phone, name:form.name || "Customer", id:Date.now(), role:"customer" };
+    setUser(u); ps("gs4_user", u);
+    setMyCode(code); ps("gs4_mycode", code);
+    ps("gs4_appstate", "customer");
+    setAppState("customer");
+    setScreen("home");
+    push("🏠","Welcome to GharSewa!","Browse services and rentals.","success");
+  };
+
+  const completeWorkerSignup = () => {
+    const w = { phone:form.phone, name:form.name || "Worker", nameNe:form.nameNe || form.name, id:Date.now(), role:"worker", service:wForm.service, area:wForm.area, price:wForm.price, exp:wForm.exp, bio:wForm.bio, plan:wForm.plan, image:SERVICES.find(s=>s.id===wForm.service)?.icon || "👷", skills:[SERVICES.find(s=>s.id===wForm.service)?.label].filter(Boolean), status:"pending_verification" };
+    setWorkerData(w); ps("gs4_worker", w); ps("gs4_appstate", "worker");
+    setAppState("worker");
+  };
+
+  const handleLogout = async () => {
+    try { await window.storage.set("gs4_appstate", "onboarding"); } catch {}
+    setUser(null); setWorkerData(null);
+    setObStep(1); setRole(null);
+    setForm({ name:"", nameNe:"", phone:"", otp:"", otpSent:false });
+    setWForm({ service:"", area:"", price:"", exp:"", bio:"", plan:"standard", docUploaded:false, step:1 });
+    setBookings([]); setSaved([]); setPoints(0); setNotifs([]);
+    setReferrals([]); setRefCredits(0); setTickets([]);
+    setRentalBookings([]); setSavedRentals([]);
+    setAppState("onboarding");
+  };
+
+  const toggleSave = p => {
+    const next = saved.find(s=>s.id===p.id) ? saved.filter(s=>s.id!==p.id) : [...saved, p];
+    setSaved(next); ps("gs4_saved", next);
+  };
+
+  const toggleSaveRental = r => {
+    const next = savedRentals.find(s=>s.id===r.id) ? savedRentals.filter(s=>s.id!==r.id) : [...savedRentals, r];
+    setSavedRentals(next); ps("gs4_savedRentals", next);
+  };
+
+  const awardPoints = (amount, reason) => {
+    const earned = Math.floor(amount * POINTS_PER_NPR);
+    setPoints(prev => {
+      const np = prev + earned;
+      const entry = { id:Date.now(), earned, reason, date:new Date().toLocaleDateString(), balance:np };
+      setPointsHistory(h => { const next = [entry, ...h].slice(0, 20); ps("gs4_phist", next); return next; });
+      ps("gs4_points", np);
+      return np;
+    });
+  };
+
+  const applyPromo = () => {
+    const code = promoInput.trim().toUpperCase();
+    if (!code) return;
+    if (PROMO_CODES[code]) { setPromoDisc(PROMO_CODES[code]); setPromoMsg(`✅ ${fmt(PROMO_CODES[code])} off applied!`); }
+    else { setPromoDisc(0); setPromoMsg("❌ Invalid code"); }
+  };
+
+  const applyRentalPromo = () => {
+    const code = rentalPromo.trim().toUpperCase();
+    if (!code) return;
+    if (PROMO_CODES[code]) { setRentalPromoDisc(PROMO_CODES[code]); setRentalPromoMsg(`✅ ${fmt(PROMO_CODES[code])} off applied!`); }
+    else { setRentalPromoDisc(0); setRentalPromoMsg("❌ Invalid code"); }
+  };
+
+  const confirmBooking = () => {
+    const price   = selProvider.price;
+    const ptDisc  = usePoints ? Math.floor(Math.min(points * POINTS_TO_NPR, price * 0.2)) : 0;
+    const refDisc = refCredits >= REF_YOU ? REF_YOU : 0;
+    const final   = Math.max(0, price - ptDisc - refDisc - promoDisc);
+    if (usePoints && ptDisc > 0) setPoints(prev => { const np = prev - Math.ceil(ptDisc / POINTS_TO_NPR); ps("gs4_points", np); return np; });
+    if (refDisc > 0) { const cr2 = refCredits - refDisc; setRefCredits(cr2); ps("gs4_refcr", cr2); }
+    const b = { id:`GS-${Date.now()}`, provider:selProvider, date:bookDate, address:bookAddr, payment:bookPay, note:bookNote, amount:final, originalAmount:price, ptDisc, refDisc, promoDisc, status:"upcoming", createdAt:new Date().toISOString() };
+    const next = [b, ...bookings];
+    setBookings(next); ps("gs4_bookings", next);
+    awardPoints(final, `Booking #${b.id.slice(-6)}`);
+    push("✅","Booking Confirmed!",`${selProvider.name} on ${new Date(bookDate).toLocaleDateString()}`,"success");
+    setTimeout(() => { setBookings(prev => { const u = prev.map(bk => bk.id===b.id ? { ...bk, status:"confirmed" } : bk); ps("gs4_bookings",u); return u; }); }, 2000);
+    setScreen("bookingSuccess");
+    setBookStep(1); setBookDate(""); setBookNote(""); setUsePoints(false); setPromoDisc(0); setPromoInput(""); setPromoMsg("");
+    setTimeout(() => setScreen("dashboard"), 3000);
+  };
+
+  // ─── RENTAL BOOKING CONFIRM ──────────────────────────────────────────────
+  const confirmRentalBooking = () => {
+    const baseAmount = calcRentalTotal(selRental, rentalDurType, rentalQty);
+    const final      = Math.max(0, baseAmount - rentalPromoDisc);
+    const rb = {
+      id:          `RNT-${Date.now()}`,
+      rental:      selRental,
+      checkIn:     rentalCheckIn,
+      checkOut:    rentalCheckOut,
+      durType:     rentalDurType,
+      qty:         rentalQty,
+      payment:     rentalPay,
+      note:        rentalNote,
+      amount:      final,
+      baseAmount,
+      promoDisc:   rentalPromoDisc,
+      status:      "confirmed",
+      createdAt:   new Date().toISOString(),
+    };
+    const next = [rb, ...rentalBookings];
+    setRentalBookings(next); ps("gs4_rentalBkgs", next);
+    awardPoints(final, `Rental #${rb.id.slice(-6)}`);
+    push("🏠","Rental Confirmed!",`${selRental.title} — ${rentalQty} ${rentalDurType === "daily" ? "day(s)" : rentalDurType === "weekly" ? "week(s)" : "month(s)"}`,"success");
+    setScreen("rentalSuccess");
+    setRentalBookStep(1); setRentalCheckIn(""); setRentalCheckOut(""); setRentalQty(1);
+    setRentalNote(""); setRentalPromo(""); setRentalPromoDisc(0); setRentalPromoMsg("");
+    setTimeout(() => setScreen("dashboard"), 3000);
+  };
+
+  const confirmCancel = () => {
+    const ref  = getCancelRefund(selBooking.date);
+    const next = bookings.map(b => b.id===selBooking.id ? { ...b, status:"cancelled", cancelReason, cancelledAt:new Date().toISOString() } : b);
+    setBookings(next); ps("gs4_bookings", next);
+    setCancelStep(3);
+    if (ref.pct > 0) push("💰","Refund Initiated",`${fmt(Math.round(selBooking.amount*ref.pct/100))} refund in 3–5 days.`,"info");
+    push("❌","Booking Cancelled",`${selBooking.id} cancelled.`,"warning");
+  };
+
+  const submitReview = () => {
+    if (!reviewBooking || !reviewText.trim()) return;
+    const updBookings = bookings.map(b => b.id===reviewBooking.id ? { ...b, reviewed:true } : b);
+    setBookings(updBookings); ps("gs4_bookings", updBookings);
+    push("⭐","Review Submitted!",`Thanks for reviewing ${reviewBooking.provider.name}`,"success");
+    setReviewBooking(null); setReviewText(""); setReviewRating(5);
+    setScreen("dashboard");
+  };
+
+  const applyRefCode = () => {
+    const code = codeInput.trim().toUpperCase();
+    if (!code) return;
+    if (code === myCode) { setCodeMsg("❌ Can't use your own code!"); return; }
+    if (referrals.find(r => r.code===code)) { setCodeMsg("❌ Already used."); return; }
+    const entry = { id:Date.now(), code, status:"rewarded", date:new Date().toLocaleDateString() };
+    const next  = [...referrals, entry];
+    setReferrals(next); ps("gs4_referrals", next);
+    const cr2 = refCredits + REF_FRIEND; setRefCredits(cr2); ps("gs4_refcr", cr2);
+    setCodeMsg(`✅ ${fmt(REF_FRIEND)} credit added!`);
+    setCodeInput("");
+    push("🎁","Referral Bonus!",`${fmt(REF_FRIEND)} discount added!`,"success");
+  };
+
+  const submitTicket = () => {
+    if (!ticketCat || !ticketDesc.trim()) return;
+    const tk   = { id:`TK-${Date.now()}`, category:ticketCat, description:ticketDesc, status:"open", createdAt:new Date().toISOString() };
+    const next = [tk, ...tickets];
+    setTickets(next); ps("gs4_tickets", next);
+    setTicketSent(true); setTicketCat(null); setTicketDesc("");
+    setTimeout(() => setTicketSent(false), 3000);
+    push("🎧","Ticket Submitted","We'll respond within 2 hours via SMS.","info");
+  };
+
+  // ─── STYLES ───────────────────────────────────────────────────────────────
+  const S = {
+    app:    { fontFamily:"'Mukta','Noto Sans Devanagari',sans-serif", background:C.cream, minHeight:"100vh", maxWidth:430, margin:"0 auto" },
+    header: { background:`linear-gradient(135deg,${C.red},${C.redL})`, padding:"13px 16px", display:"flex", alignItems:"center", justifyContent:"space-between", boxShadow:"0 4px 14px rgba(183,28,28,.28)", position:"sticky", top:0, zIndex:400 },
+    card:   { margin:"0 14px 12px", background:C.white, borderRadius:18, padding:16, boxShadow:"0 2px 12px rgba(0,0,0,.05)", border:`1px solid ${C.border}` },
+    scard:  { margin:"12px 14px", background:C.white, borderRadius:18, padding:18, boxShadow:"0 2px 12px rgba(0,0,0,.05)", border:`1px solid ${C.border}` },
+    lbl:    { fontSize:11, fontWeight:700, color:C.muted, marginBottom:7, textTransform:"uppercase", letterSpacing:0.5 },
+    inp:    { width:"100%", border:`1px solid ${C.border}`, borderRadius:11, padding:"11px 13px", fontSize:14, fontFamily:"inherit", outline:"none", color:C.text, boxSizing:"border-box" },
+    btnP:   { background:C.red, border:"none", color:C.white, padding:"11px 0", borderRadius:11, fontSize:13, fontWeight:700, cursor:"pointer", fontFamily:"inherit", flex:1 },
+    btnB:   { background:C.rentalDark, border:"none", color:C.white, padding:"11px 0", borderRadius:11, fontSize:13, fontWeight:700, cursor:"pointer", fontFamily:"inherit", flex:1 },
+    btnG:   { background:C.green, border:"none", color:C.white, padding:"11px 0", borderRadius:11, fontSize:13, fontWeight:700, cursor:"pointer", fontFamily:"inherit", flex:1 },
+    btnS:   { background:C.surface, border:`1px solid ${C.border}`, color:C.red, padding:"11px 0", borderRadius:11, fontSize:13, fontWeight:700, cursor:"pointer", fontFamily:"inherit", flex:1 },
+    chip:   (bg, col) => ({ display:"inline-flex", alignItems:"center", padding:"2px 8px", borderRadius:12, fontSize:10, fontWeight:700, background:bg, color:col }),
+    irow:   { display:"flex", justifyContent:"space-between", padding:"8px 0", borderBottom:`1px solid ${C.surface}`, fontSize:13 },
+    optItem:a => ({ padding:"12px 14px", borderRadius:13, border:a?`2px solid ${C.red}`:`1px solid ${C.border}`, marginBottom:8, cursor:"pointer", fontSize:14, color:C.text, background:a?"#FFF8F8":C.white, display:"flex", justifyContent:"space-between", alignItems:"center" }),
+    optItemB:a => ({ padding:"12px 14px", borderRadius:13, border:a?`2px solid ${C.rentalDark}`:`1px solid ${C.border}`, marginBottom:8, cursor:"pointer", fontSize:14, color:C.text, background:a?C.rentalLight:C.white, display:"flex", justifyContent:"space-between", alignItems:"center" }),
+    fhdr:   { padding:"13px 16px", display:"flex", alignItems:"center", gap:10, borderBottom:`1px solid ${C.border}`, background:C.white },
+    backBtn:{ background:"none", border:"none", fontSize:22, cursor:"pointer", padding:0, color:C.text },
+    tabBtn: (a, col) => ({ padding:"8px 14px", borderRadius:20, border:"none", background:a?(col||C.red):C.surface, color:a?C.white:C.muted, fontWeight:700, fontSize:12, cursor:"pointer", fontFamily:"inherit" }),
+    secTit: { fontSize:15, fontWeight:700, color:C.text, padding:"14px 16px 8px" },
+    catRow: { display:"flex", gap:8, padding:"0 16px 10px", overflowX:"auto", scrollbarWidth:"none" },
+    catChip:    (a, col) => ({ display:"flex", flexDirection:"column", alignItems:"center", gap:3, minWidth:58, padding:"10px 6px", borderRadius:14, background:a?(col||C.red):C.white, border:`1px solid ${a?(col||C.red):C.border}`, cursor:"pointer", flexShrink:0 }),
+    catLbl:     a => ({ fontSize:9, color:a?C.white:C.muted, textAlign:"center", fontWeight:600 }),
+    steps:  { display:"flex", gap:5, padding:"12px 16px 0" },
+    step:   a => ({ flex:1, height:4, borderRadius:2, background:a?C.red:C.border }),
+    stepsB: { display:"flex", gap:5, padding:"12px 16px 0" },
+    stepB:  a => ({ flex:1, height:4, borderRadius:2, background:a?C.rentalDark:C.border }),
+  };
+
+  const BadgeChip = ({ badge }) => {
+    const cfg = { elite:{ label:"✓✓✓ Elite", bg:"#E8F5E9", color:"#2D6A4F" }, pro:{ label:"✓✓ Pro", bg:"#E3F2FD", color:"#1565C0" }, basic:{ label:"✓ Verified", bg:"#F3F4F6", color:"#6B7280" } };
+    const b = cfg[badge] || cfg.basic;
+    return <span style={{ fontSize:9, fontWeight:700, background:b.bg, color:b.color, border:`1px solid ${b.color}33`, padding:"2px 7px", borderRadius:10 }}>{b.label}</span>;
+  };
+  const StarPicker = ({ value, onChange }) => (
+    <div style={{ display:"flex", gap:4 }}>{[1,2,3,4,5].map(s => (<span key={s} style={{ fontSize:28, cursor:"pointer", opacity:s<=value?1:0.3 }} onClick={()=>onChange(s)}>⭐</span>))}</div>
+  );
+
+  // ── RENTAL HELPERS ────────────────────────────────────────────────────────
+  const filteredRentals = RENTALS.filter(r => {
+    const rateCheck = rentalDuration === "daily" ? r.dailyRate <= rentalPriceMax : rentalDuration === "weekly" ? r.weeklyRate <= rentalPriceMax : r.monthlyRate <= rentalPriceMax;
+    const typeCheck  = rentalTypeFilter === "all" || r.type === rentalTypeFilter;
+    const areaCheck  = rentalAreaFilter === "all" || r.area === rentalAreaFilter;
+    const queryCheck = !rentalQuery.trim() || [r.title, r.titleNe, r.address, r.description, ...r.amenities].some(s => s?.toLowerCase().includes(rentalQuery.toLowerCase()));
+    return typeCheck && areaCheck && rateCheck && queryCheck;
+  });
+
+  const getRentalRate = r => {
+    if (rentalDuration === "daily")   return `${fmt(r.dailyRate)}/night`;
+    if (rentalDuration === "weekly")  return `${fmt(r.weeklyRate)}/week`;
+    return `${fmt(r.monthlyRate)}/month`;
+  };
+  const getRentalRateVal = (r, dt) => dt==="daily" ? r.dailyRate : dt==="weekly" ? r.weeklyRate : r.monthlyRate;
+
+  // ── HOME ──────────────────────────────────────────────────────────────────
+  const renderHome = () => {
+    const smartSearch = q => {
+      if (!q.trim()) return PROVIDERS;
+      const ql = q.toLowerCase().trim();
+      return PROVIDERS.filter(p => {
+        const svc = SERVICES.find(s=>s.id===p.service);
+        const area = AREAS.find(a=>a.id===p.area);
+        return [p.name, p.nameNe, svc?.label, svc?.labelNe, area?.name, area?.nameNe, ...(p.skills||[])].filter(Boolean).some(s => s.toLowerCase().includes(ql));
+      });
+    };
+    const filtered = smartSearch(query).filter(p => {
+      const svc = SERVICES.find(s=>s.id===p.service);
+      return (filterSvc==="all"||p.service===filterSvc) && (filterArea==="all"||p.area===filterArea) && (filterGroup==="all"||svc?.group===filterGroup) && (p.price<=filterPriceMax) && (p.rating>=filterRating);
+    });
+
+    return (
+      <>
+        {/* Hero header with tab switch */}
+        <div style={{ background:`linear-gradient(150deg,${homeTab==="rentals"?C.rentalPrimary:C.red},${homeTab==="rentals"?C.rentalDark:C.redL},${homeTab==="rentals"?"#1976D2":C.orange})`, padding:"18px 16px 22px" }}>
+          <div style={{ fontSize:12, color:"rgba(255,255,255,.7)", marginBottom:5 }}>📍 Kathmandu, Nepal · Hello {user?.name?.split(" ")[0]}!</div>
+          {points > 0 && (
+            <div style={{ background:"rgba(255,255,255,.15)", borderRadius:10, padding:"5px 12px", marginBottom:10, display:"inline-flex", alignItems:"center", gap:8, cursor:"pointer" }} onClick={()=>setScreen("loyalty")}>
+              <span>{lv.icon}</span><span style={{ fontSize:12, color:C.white, fontWeight:700 }}>{points} pts · {lv.name}</span>
+            </div>
+          )}
+          <div style={{ fontSize:20, fontWeight:800, color:C.white, lineHeight:1.3, marginBottom:14 }}>
+            {homeTab === "rentals" ? "Find your perfect\nhome to rent 🏘️" : "Find a trusted\nhome service worker"}
+          </div>
+
+          {/* Tab toggle */}
+          <div style={{ display:"flex", background:"rgba(255,255,255,.18)", borderRadius:14, padding:3, marginBottom:14 }}>
+            {[["services","🔧 Services"],["rentals","🏠 Rent a Space"]].map(([id, lbl]) => (
+              <button key={id} style={{ flex:1, background:homeTab===id?"rgba(255,255,255,.95)":"transparent", color:homeTab===id?(id==="rentals"?C.rentalPrimary:C.red):C.white, border:"none", padding:"9px 0", borderRadius:11, fontWeight:800, fontSize:13, cursor:"pointer", fontFamily:"inherit", transition:"all .2s" }} onClick={()=>setHomeTab(id)}>{lbl}</button>
+            ))}
+          </div>
+
+          <div style={{ background:C.white, borderRadius:14, padding:"11px 14px", display:"flex", alignItems:"center", gap:8 }}>
+            <span>🔍</span>
+            <input
+              style={{ flex:1, border:"none", outline:"none", fontSize:14, fontFamily:"inherit", color:C.text, background:"transparent" }}
+              placeholder={homeTab==="rentals"?"Search rooms, villas, apartments...":"Search services or providers..."}
+              value={homeTab==="rentals"?rentalQuery:query}
+              onChange={e => homeTab==="rentals" ? setRentalQuery(e.target.value) : setQuery(e.target.value)}
+            />
+            {(homeTab==="rentals"?rentalQuery:query) && <span style={{ cursor:"pointer", color:C.muted }} onClick={()=>homeTab==="rentals"?setRentalQuery(""):setQuery("")}>✕</span>}
+          </div>
+        </div>
+
+        {/* SERVICES TAB */}
+        {homeTab === "services" && (
+          <>
+            <div style={S.catRow}>
+              <div style={S.catChip(filterGroup==="all")} onClick={()=>setFilterGroup("all")}><span style={{ fontSize:16 }}>🏠</span><span style={S.catLbl(filterGroup==="all")}>All</span></div>
+              {SERVICE_GROUPS.map(g => (
+                <div key={g.id} style={S.catChip(filterGroup===g.id, g.color)} onClick={()=>setFilterGroup(g.id)}><span style={{ fontSize:16 }}>{g.icon}</span><span style={S.catLbl(filterGroup===g.id)}>{g.label.split(" ")[0]}</span></div>
+              ))}
+            </div>
+            <div style={S.catRow}>
+              <div style={S.catChip(filterArea==="all")} onClick={()=>setFilterArea("all")}><span style={{ fontSize:14 }}>🗺️</span><span style={S.catLbl(filterArea==="all")}>All Areas</span></div>
+              {AREAS.map(a => (
+                <div key={a.id} style={S.catChip(filterArea===a.id)} onClick={()=>setFilterArea(a.id)}><span style={{ fontSize:14 }}>📍</span><span style={S.catLbl(filterArea===a.id)}>{a.name}</span></div>
+              ))}
+            </div>
+            <div style={{ padding:"0 14px 10px", display:"flex", gap:10, flexWrap:"wrap" }}>
+              <div style={{ flex:1, minWidth:140 }}>
+                <div style={{ fontSize:11, color:C.muted, fontWeight:700, marginBottom:5 }}>MAX PRICE: {fmt(filterPriceMax)}</div>
+                <input type="range" min={300} max={20000} step={100} value={filterPriceMax} onChange={e=>setFilterPriceMax(Number(e.target.value))} style={{ width:"100%", accentColor:C.red }} />
+              </div>
+              <div style={{ flex:1, minWidth:140 }}>
+                <div style={{ fontSize:11, color:C.muted, fontWeight:700, marginBottom:5 }}>MIN RATING: {filterRating>0?filterRating+"★":"Any"}</div>
+                <div style={{ display:"flex", gap:4 }}>
+                  {[0,4,4.5,4.8].map(r => (<button key={r} style={{ ...S.tabBtn(filterRating===r), padding:"5px 8px", fontSize:11 }} onClick={()=>setFilterRating(r)}>{r===0?"All":r+"★"}</button>))}
+                </div>
+              </div>
+            </div>
+            <div style={S.secTit}>{filtered.length} Providers</div>
+            {filtered.length === 0 ? (
+              <div style={{ textAlign:"center", padding:"48px 24px", color:C.muted }}>
+                <div style={{ fontSize:48, marginBottom:12 }}>🔍</div>
+                <div style={{ fontSize:16, fontWeight:700, marginBottom:6 }}>No providers found</div>
+                <button style={{ ...S.btnP, padding:"12px 24px", borderRadius:12 }} onClick={()=>{ setQuery(""); setFilterSvc("all"); setFilterArea("all"); setFilterGroup("all"); setFilterPriceMax(20000); setFilterRating(0); }}>Show All</button>
+              </div>
+            ) : filtered.map(p => {
+              const svc  = SERVICES.find(s=>s.id===p.service);
+              const area = AREAS.find(a=>a.id===p.area);
+              const isSaved = !!saved.find(s=>s.id===p.id);
+              return (
+                <div key={p.id} style={S.card}>
+                  <div style={{ display:"flex", gap:12 }}>
+                    <div style={{ width:52, height:52, background:C.surface, borderRadius:15, display:"flex", alignItems:"center", justifyContent:"center", fontSize:26, flexShrink:0, border:`1px solid ${C.border}` }}>{p.image}</div>
+                    <div style={{ flex:1 }}>
+                      <div style={{ fontSize:15, fontWeight:700, color:C.text }}>{p.name}</div>
+                      <div style={{ fontSize:11, color:C.muted, marginTop:2 }}>{svc?.label} · 📍 {area?.name}</div>
+                      <div style={{ display:"flex", flexWrap:"wrap", gap:4, marginTop:5 }}>
+                        <span style={{ fontSize:12, fontWeight:700, color:C.gold }}>⭐ {p.rating}</span>
+                        <span style={{ fontSize:12, color:C.muted }}>({p.reviewCount}) · {p.jobs} jobs</span>
+                        <span style={S.chip(p.available?C.greenBg:"#FFF3E0", p.available?C.green:C.orange)}>{p.available?"Available":"Busy"}</span>
+                        <BadgeChip badge={p.badge}/>
+                      </div>
+                      <div style={{ fontSize:14, fontWeight:800, color:C.red, marginTop:4 }}>from {fmt(p.price)}/{svc?.priceType||"hr"}</div>
+                    </div>
+                    <button style={{ background:"none", border:"none", fontSize:20, cursor:"pointer", alignSelf:"flex-start" }} onClick={()=>toggleSave(p)}>{isSaved?"❤️":"🤍"}</button>
+                  </div>
+                  <div style={{ display:"flex", gap:8, marginTop:12 }}>
+                    <button style={S.btnS} onClick={()=>{ setSelProvider(p); setScreen("profile"); }}>View Profile</button>
+                    <button style={S.btnP} onClick={()=>{ setSelProvider(p); setBookStep(1); setScreen("booking"); }}>Book Now</button>
+                  </div>
+                </div>
+              );
+            })}
+          </>
+        )}
+
+        {/* RENTALS TAB */}
+        {homeTab === "rentals" && (
+          <>
+            {/* Duration selector */}
+            <div style={{ padding:"12px 16px 8px" }}>
+              <div style={{ display:"flex", gap:6 }}>
+                {RENTAL_DURATIONS.map(d => (
+                  <button key={d.id} style={{ flex:1, background:rentalDuration===d.id?C.rentalDark:C.white, color:rentalDuration===d.id?C.white:C.muted, border:`1px solid ${rentalDuration===d.id?C.rentalDark:C.border}`, borderRadius:12, padding:"9px 4px", fontWeight:700, fontSize:12, cursor:"pointer", fontFamily:"inherit" }} onClick={()=>setRentalDuration(d.id)}>
+                    {d.icon} {d.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Type filter */}
+            <div style={S.catRow}>
+              {RENTAL_TYPES.map(rt => (
+                <div key={rt.id} style={S.catChip(rentalTypeFilter===rt.id, C.rentalDark)} onClick={()=>setRentalTypeFilter(rt.id)}>
+                  <span style={{ fontSize:16 }}>{rt.icon}</span>
+                  <span style={S.catLbl(rentalTypeFilter===rt.id)}>{rt.id==="all"?"All":rt.label.split(" ")[0]}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Area filter */}
+            <div style={S.catRow}>
+              <div style={S.catChip(rentalAreaFilter==="all", C.rentalDark)} onClick={()=>setRentalAreaFilter("all")}><span style={{ fontSize:14 }}>🗺️</span><span style={S.catLbl(rentalAreaFilter==="all")}>All Areas</span></div>
+              {AREAS.map(a => (
+                <div key={a.id} style={S.catChip(rentalAreaFilter===a.id, C.rentalDark)} onClick={()=>setRentalAreaFilter(a.id)}><span style={{ fontSize:14 }}>📍</span><span style={S.catLbl(rentalAreaFilter===a.id)}>{a.name}</span></div>
+              ))}
+            </div>
+
+            {/* Price range */}
+            <div style={{ padding:"0 16px 10px" }}>
+              <div style={{ fontSize:11, color:C.muted, fontWeight:700, marginBottom:5 }}>MAX RATE: {fmt(rentalPriceMax)} / {rentalDuration === "daily" ? "night" : rentalDuration === "weekly" ? "week" : "month"}</div>
+              <input type="range" min={500} max={500000} step={500} value={rentalPriceMax} onChange={e=>setRentalPriceMax(Number(e.target.value))} style={{ width:"100%", accentColor:C.rentalDark }} />
+            </div>
+
+            <div style={S.secTit}>{filteredRentals.length} Properties Available</div>
+
+            {filteredRentals.length === 0 ? (
+              <div style={{ textAlign:"center", padding:"48px 24px", color:C.muted }}>
+                <div style={{ fontSize:48, marginBottom:12 }}>🏘️</div>
+                <div style={{ fontSize:16, fontWeight:700, marginBottom:6 }}>No properties found</div>
+                <button style={{ ...S.btnB, padding:"12px 24px", borderRadius:12 }} onClick={()=>{ setRentalQuery(""); setRentalTypeFilter("all"); setRentalAreaFilter("all"); setRentalPriceMax(500000); }}>Show All</button>
+              </div>
+            ) : filteredRentals.map(r => {
+              const area = AREAS.find(a=>a.id===r.area);
+              const isSaved = !!savedRentals.find(s=>s.id===r.id);
+              const rType = RENTAL_TYPES.find(t=>t.id===r.type);
+              return (
+                <div key={r.id} style={{ ...S.card, border:`1px solid ${C.rentalBr}` }}>
+                  {/* Property image area */}
+                  <div style={{ background:`linear-gradient(135deg,${C.rentalLight},#BBDEFB)`, borderRadius:14, height:100, display:"flex", alignItems:"center", justifyContent:"center", marginBottom:12, position:"relative" }}>
+                    <span style={{ fontSize:52 }}>{r.image}</span>
+                    {!r.available && (
+                      <div style={{ position:"absolute", top:8, right:8, background:"rgba(0,0,0,.6)", color:C.white, fontSize:10, fontWeight:700, padding:"3px 10px", borderRadius:20 }}>UNAVAILABLE</div>
+                    )}
+                    {r.available && r.rating >= 4.8 && (
+                      <div style={{ position:"absolute", top:8, left:8, background:C.gold, color:C.white, fontSize:10, fontWeight:700, padding:"3px 10px", borderRadius:20 }}>⭐ TOP RATED</div>
+                    )}
+                  </div>
+                  <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start" }}>
+                    <div style={{ flex:1 }}>
+                      <div style={{ fontSize:15, fontWeight:700, color:C.text, marginBottom:2 }}>{r.title}</div>
+                      <div style={{ fontSize:11, color:C.muted }}>{rType?.icon} {rType?.label} · 📍 {area?.name}</div>
+                      <div style={{ display:"flex", flexWrap:"wrap", gap:4, marginTop:6 }}>
+                        {r.bedrooms > 0 && <span style={S.chip("#E3F2FD", C.rentalDark)}>🛏️ {r.bedrooms}BR</span>}
+                        <span style={S.chip("#E3F2FD", C.rentalDark)}>🛁 {r.bathrooms}BA</span>
+                        <span style={S.chip("#E3F2FD", C.rentalDark)}>📐 {r.area_sqft} sqft</span>
+                        <span style={S.chip(r.available?C.greenBg:"#FFF3E0", r.available?C.green:C.orange)}>{r.available?"✓ Available":"Occupied"}</span>
+                      </div>
+                      {/* Quick amenity pills */}
+                      <div style={{ display:"flex", flexWrap:"wrap", gap:4, marginTop:6 }}>
+                        {r.amenities.slice(0,4).map(a => <span key={a} style={{ fontSize:9, background:"#F0F4FF", color:C.rentalPrimary, padding:"2px 7px", borderRadius:10, fontWeight:600 }}>{a}</span>)}
+                        {r.amenities.length > 4 && <span style={{ fontSize:9, color:C.muted, padding:"2px 6px" }}>+{r.amenities.length-4} more</span>}
+                      </div>
+                    </div>
+                    <div style={{ display:"flex", flexDirection:"column", alignItems:"flex-end", gap:4 }}>
+                      <button style={{ background:"none", border:"none", fontSize:20, cursor:"pointer" }} onClick={()=>toggleSaveRental(r)}>{isSaved?"❤️":"🤍"}</button>
+                      <div style={{ fontSize:13, fontWeight:800, color:C.rentalDark, textAlign:"right" }}>{getRentalRate(r)}</div>
+                      <div style={{ fontSize:10, color:C.muted }}>⭐ {r.rating} ({r.reviewCount})</div>
+                    </div>
+                  </div>
+                  <div style={{ display:"flex", gap:8, marginTop:12 }}>
+                    <button style={S.btnS} onClick={()=>{ setSelRental(r); setRentalDurType(rentalDuration); setScreen("rentalDetail"); }}>View Details</button>
+                    <button style={{ ...S.btnB, opacity:r.available?1:0.5 }} onClick={()=>{ if(r.available){ setSelRental(r); setRentalDurType(rentalDuration); setRentalBookStep(1); setScreen("rentalBooking"); } }}>Reserve Now</button>
+                  </div>
+                </div>
+              );
+            })}
+          </>
+        )}
+        <div style={{ height:100 }} />
+      </>
+    );
+  };
+
+  // ── RENTAL DETAIL ─────────────────────────────────────────────────────────
+  const renderRentalDetail = () => {
+    const r = selRental; if (!r) return null;
+    const area  = AREAS.find(a=>a.id===r.area);
+    const rType = RENTAL_TYPES.find(t=>t.id===r.type);
+    const isSaved = !!savedRentals.find(s=>s.id===r.id);
+    return (
+      <>
+        <div style={S.fhdr}>
+          <button style={S.backBtn} onClick={()=>setScreen("home")}>←</button>
+          <div style={{ flex:1, fontSize:15, fontWeight:700, color:C.text }}>Property Details</div>
+          <button style={{ background:"none", border:"none", fontSize:22, cursor:"pointer" }} onClick={()=>toggleSaveRental(r)}>{isSaved?"❤️":"🤍"}</button>
+        </div>
+        {/* Image banner */}
+        <div style={{ background:`linear-gradient(135deg,${C.rentalPrimary},${C.rentalDark})`, height:180, display:"flex", alignItems:"center", justifyContent:"center", position:"relative" }}>
+          <span style={{ fontSize:80 }}>{r.image}</span>
+          {r.rating >= 4.8 && <div style={{ position:"absolute", bottom:12, left:16, background:C.gold, color:C.white, fontSize:11, fontWeight:800, padding:"4px 12px", borderRadius:20 }}>⭐ TOP RATED</div>}
+          <div style={{ position:"absolute", bottom:12, right:16, background:"rgba(0,0,0,.5)", color:C.white, fontSize:11, padding:"4px 12px", borderRadius:20 }}>{rType?.icon} {rType?.label}</div>
+        </div>
+
+        {/* Title card */}
+        <div style={{ margin:"-20px 14px 12px", background:C.white, borderRadius:18, padding:18, boxShadow:"0 4px 20px rgba(0,0,0,.1)", border:`1px solid ${C.rentalBr}` }}>
+          <div style={{ fontSize:18, fontWeight:800, color:C.text, marginBottom:4 }}>{r.title}</div>
+          <div style={{ fontSize:12, color:C.muted, marginBottom:10 }}>📍 {r.address}</div>
+          <div style={{ display:"flex", justifyContent:"space-around", borderTop:`1px solid ${C.surface}`, paddingTop:12 }}>
+            {[
+              [r.bedrooms > 0 ? `${r.bedrooms} BHK` : "Studio","Bedrooms"],
+              [`${r.bathrooms} Bath`,"Bathrooms"],
+              [`${r.area_sqft} sqft`,"Area"],
+              [`${r.floors}F`,"Floor"],
+            ].map(([val,lbl]) => (
+              <div key={lbl} style={{ textAlign:"center" }}>
+                <div style={{ fontSize:14, fontWeight:800, color:C.rentalDark }}>{val}</div>
+                <div style={{ fontSize:10, color:C.muted }}>{lbl}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Pricing */}
+        <div style={{ ...S.card, border:`1px solid ${C.rentalBr}` }}>
+          <div style={{ fontSize:13, fontWeight:700, color:C.text, marginBottom:10 }}>💰 Pricing</div>
+          {[["Per Day", fmt(r.dailyRate)], ["Per Week", fmt(r.weeklyRate)], ["Per Month", fmt(r.monthlyRate)]].map(([k,v]) => (
+            <div key={k} style={{ display:"flex", justifyContent:"space-between", padding:"7px 0", borderBottom:`1px solid ${C.surface}`, fontSize:13 }}>
+              <span style={{ color:C.muted }}>{k}</span>
+              <span style={{ fontWeight:700, color:C.rentalDark }}>{v}</span>
+            </div>
+          ))}
+          <div style={{ display:"flex", justifyContent:"space-between", padding:"7px 0", fontSize:13 }}>
+            <span style={{ color:C.muted }}>Min Stay (Daily)</span>
+            <span style={{ fontWeight:700, color:C.text }}>{r.minStay.daily} night{r.minStay.daily>1?"s":""}</span>
+          </div>
+        </div>
+
+        {/* Description */}
+        <div style={{ ...S.card, border:`1px solid ${C.rentalBr}` }}>
+          <div style={{ fontSize:13, fontWeight:700, color:C.text, marginBottom:8 }}>📝 About This Property</div>
+          <div style={{ fontSize:13, color:C.muted, lineHeight:1.7 }}>{r.description}</div>
+        </div>
+
+        {/* Amenities */}
+        <div style={{ ...S.card, border:`1px solid ${C.rentalBr}` }}>
+          <div style={{ fontSize:13, fontWeight:700, color:C.text, marginBottom:10 }}>✅ Amenities ({r.amenities.length})</div>
+          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:6 }}>
+            {r.amenities.map(a => (
+              <div key={a} style={{ display:"flex", alignItems:"center", gap:7, fontSize:12, color:C.text }}>
+                <span style={{ color:C.green, fontWeight:800, fontSize:14 }}>✓</span> {a}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* House Rules */}
+        <div style={{ ...S.card, border:`1px solid ${C.rentalBr}` }}>
+          <div style={{ fontSize:13, fontWeight:700, color:C.text, marginBottom:10 }}>📋 House Rules</div>
+          {r.rules.map((rule, i) => (
+            <div key={i} style={{ fontSize:12, color:C.muted, marginBottom:6, display:"flex", gap:8 }}>
+              <span style={{ color:C.orange, fontWeight:800 }}>•</span>{rule}
+            </div>
+          ))}
+        </div>
+
+        {/* Host */}
+        <div style={{ ...S.card, border:`1px solid ${C.rentalBr}` }}>
+          <div style={{ fontSize:13, fontWeight:700, color:C.text, marginBottom:10 }}>🧑 Host</div>
+          <div style={{ display:"flex", gap:12, alignItems:"center" }}>
+            <div style={{ width:44, height:44, background:C.rentalLight, borderRadius:22, display:"flex", alignItems:"center", justifyContent:"center", fontSize:22, border:`1px solid ${C.rentalBr}` }}>👤</div>
+            <div>
+              <div style={{ fontSize:14, fontWeight:700, color:C.text }}>{r.host}</div>
+              <div style={{ fontSize:11, color:C.muted }}>📞 +977-{r.hostPhone.slice(0,4)}XXXXXX</div>
+              {r.verified && <span style={{ fontSize:10, background:C.greenBg, color:C.green, fontWeight:700, padding:"2px 8px", borderRadius:10 }}>✓ Verified Host</span>}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ padding:"0 14px 100px" }}>
+          <button style={{ ...S.btnB, width:"100%", padding:"14px 0", borderRadius:13, fontSize:15, opacity:r.available?1:0.5 }} onClick={()=>{ if(r.available){ setRentalBookStep(1); setRentalDurType(rentalDuration); setScreen("rentalBooking"); } }}>
+            {r.available ? "🏠 Reserve This Property" : "⚠️ Currently Unavailable"}
+          </button>
+        </div>
+      </>
+    );
+  };
+
+  // ── RENTAL BOOKING ─────────────────────────────────────────────────────────
+  const renderRentalBooking = () => {
+    const r = selRental; if (!r) return null;
+    const rateVal  = getRentalRateVal(r, rentalDurType);
+    const baseAmt  = rateVal * rentalQty;
+    const finalAmt = Math.max(0, baseAmt - rentalPromoDisc);
+    const durLabel = rentalDurType === "daily" ? "night(s)" : rentalDurType === "weekly" ? "week(s)" : "month(s)";
+
+    return (
+      <>
+        <div style={S.fhdr}>
+          <button style={S.backBtn} onClick={()=>setScreen("rentalDetail")}>←</button>
+          <div>
+            <div style={{ fontSize:15, fontWeight:700, color:C.text }}>Reserve Property</div>
+            <div style={{ fontSize:11, color:C.muted }}>{r.title}</div>
+          </div>
+        </div>
+        <div style={S.stepsB}>{[1,2,3,4].map(n => <div key={n} style={S.stepB(n<=rentalBookStep)} />)}</div>
+
+        {/* Step 1: Duration & Dates */}
+        {rentalBookStep === 1 && (
+          <div style={S.scard}>
+            <div style={{ fontSize:14, fontWeight:700, color:C.rentalDark, marginBottom:14 }}>📅 Choose Duration Type</div>
+            {RENTAL_DURATIONS.map(d => (
+              <div key={d.id} style={S.optItemB(rentalDurType===d.id)} onClick={()=>setRentalDurType(d.id)}>
+                <div>
+                  <div style={{ fontSize:13, fontWeight:700, color:C.text }}>{d.icon} {d.label}</div>
+                  <div style={{ fontSize:11, color:C.muted }}>{fmt(getRentalRateVal(r,d.id))} per {d.id==="daily"?"night":d.id==="weekly"?"week":"month"}</div>
+                </div>
+                {rentalDurType===d.id && <span style={{ color:C.rentalDark, fontWeight:800, fontSize:18 }}>✓</span>}
+              </div>
+            ))}
+
+            {/* Quantity picker */}
+            <div style={{ marginTop:14, background:C.rentalLight, borderRadius:14, padding:14, border:`1px solid ${C.rentalBr}` }}>
+              <div style={{ fontSize:13, fontWeight:700, color:C.rentalDark, marginBottom:10 }}>
+                How many {rentalDurType==="daily"?"nights":rentalDurType==="weekly"?"weeks":"months"}?
+              </div>
+              <div style={{ display:"flex", alignItems:"center", gap:16, justifyContent:"center" }}>
+                <button style={{ width:40, height:40, borderRadius:20, background:C.rentalDark, border:"none", color:C.white, fontSize:20, cursor:"pointer" }} onClick={()=>setRentalQty(q=>Math.max(rentalDurType==="daily"?r.minStay.daily:1, q-1))}>−</button>
+                <div style={{ fontSize:28, fontWeight:800, color:C.rentalDark, minWidth:50, textAlign:"center" }}>{rentalQty}</div>
+                <button style={{ width:40, height:40, borderRadius:20, background:C.rentalDark, border:"none", color:C.white, fontSize:20, cursor:"pointer" }} onClick={()=>setRentalQty(q=>Math.min(rentalDurType==="monthly"?24:rentalDurType==="weekly"?52:365, q+1))}>+</button>
+              </div>
+              <div style={{ textAlign:"center", fontSize:11, color:C.muted, marginTop:6 }}>{rentalQty} {durLabel} · {fmt(baseAmt)} total</div>
+              {rentalDurType==="daily" && rentalQty < r.minStay.daily && (
+                <div style={{ textAlign:"center", fontSize:11, color:C.red, marginTop:4, fontWeight:700 }}>Minimum stay: {r.minStay.daily} night(s)</div>
+              )}
+            </div>
+
+            {/* Check-in / Check-out */}
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginTop:14 }}>
+              <div>
+                <div style={S.lbl}>Check-In</div>
+                <input type="date" style={S.inp} value={rentalCheckIn} onChange={e=>setRentalCheckIn(e.target.value)} min={new Date().toISOString().split("T")[0]} />
+              </div>
+              <div>
+                <div style={S.lbl}>Check-Out</div>
+                <input type="date" style={S.inp} value={rentalCheckOut} onChange={e=>setRentalCheckOut(e.target.value)} min={rentalCheckIn || new Date().toISOString().split("T")[0]} />
+              </div>
+            </div>
+
+            <button style={{ ...S.btnB, width:"100%", padding:12, borderRadius:12, marginTop:14, opacity:rentalCheckIn&&rentalQty>0?1:0.5 }} onClick={()=>rentalCheckIn&&rentalQty>0&&setRentalBookStep(2)}>Next →</button>
+          </div>
+        )}
+
+        {/* Step 2: Contact & Notes */}
+        {rentalBookStep === 2 && (
+          <div style={S.scard}>
+            <div style={{ fontSize:14, fontWeight:700, color:C.rentalDark, marginBottom:14 }}>👤 Your Information</div>
+            <div style={S.lbl}>Full Name</div>
+            <input style={{ ...S.inp, marginBottom:12 }} value={user?.name || ""} readOnly />
+            <div style={S.lbl}>Phone Number</div>
+            <input style={{ ...S.inp, marginBottom:12 }} value={`+977-${user?.phone || ""}`} readOnly />
+            <div style={S.lbl}>Special Requests / Notes</div>
+            <textarea style={{ ...S.inp, minHeight:80, resize:"vertical", marginBottom:14 }} placeholder="E.g. early check-in, parking needed, extra bedding..." value={rentalNote} onChange={e=>setRentalNote(e.target.value)} />
+            <div style={{ display:"flex", gap:8 }}>
+              <button style={S.btnS} onClick={()=>setRentalBookStep(1)}>← Back</button>
+              <button style={S.btnB} onClick={()=>setRentalBookStep(3)}>Next →</button>
+            </div>
+          </div>
+        )}
+
+        {/* Step 3: Payment */}
+        {rentalBookStep === 3 && (
+          <div style={S.scard}>
+            <div style={{ fontSize:14, fontWeight:700, color:C.rentalDark, marginBottom:14 }}>💳 Payment Method</div>
+            {[["esewa","eSewa","🟢"],["khalti","Khalti","🟣"],["cash","Cash / Bank Transfer","💵"]].map(([id,lbl,ic]) => (
+              <div key={id} style={S.optItemB(rentalPay===id)} onClick={()=>setRentalPay(id)}>
+                <div style={{ display:"flex", alignItems:"center", gap:10 }}><span>{ic}</span><span style={{ fontWeight:600 }}>{lbl}</span></div>
+                {rentalPay===id && <span style={{ color:C.rentalDark, fontWeight:800 }}>✓</span>}
+              </div>
+            ))}
+            {/* Promo code */}
+            <div style={{ background:C.rentalLight, border:`1px solid ${C.rentalBr}`, borderRadius:12, padding:12, marginTop:4 }}>
+              <div style={{ fontSize:12, fontWeight:700, color:C.rentalDark, marginBottom:8 }}>🎟️ Promo Code</div>
+              <div style={{ display:"flex", gap:8 }}>
+                <input style={{ ...S.inp, flex:1, fontSize:12, padding:"8px 11px" }} placeholder="e.g. RENT500" value={rentalPromo} onChange={e=>setRentalPromo(e.target.value.toUpperCase())} />
+                <button style={{ ...S.btnB, flex:"0 0 auto", padding:"8px 14px", borderRadius:10, fontSize:12 }} onClick={applyRentalPromo}>Apply</button>
+              </div>
+              {rentalPromoMsg && <div style={{ marginTop:6, fontSize:12, color:rentalPromoMsg.startsWith("✅")?C.green:C.red, fontWeight:600 }}>{rentalPromoMsg}</div>}
+              <div style={{ fontSize:10, color:C.muted, marginTop:4 }}>Try: RENT500 · VILLA1000 · WELCOME100</div>
+            </div>
+            <div style={{ display:"flex", gap:8, marginTop:10 }}>
+              <button style={S.btnS} onClick={()=>setRentalBookStep(2)}>← Back</button>
+              <button style={S.btnB} onClick={()=>setRentalBookStep(4)}>Next →</button>
+            </div>
+          </div>
+        )}
+
+        {/* Step 4: Confirm */}
+        {rentalBookStep === 4 && (
+          <div style={S.scard}>
+            <div style={{ fontSize:14, fontWeight:700, color:C.rentalDark, marginBottom:14 }}>✅ Confirm Reservation</div>
+            <div style={{ background:C.rentalLight, borderRadius:14, padding:14, marginBottom:14, border:`1px solid ${C.rentalBr}` }}>
+              <div style={{ display:"flex", gap:12, alignItems:"center" }}>
+                <span style={{ fontSize:36 }}>{r.image}</span>
+                <div>
+                  <div style={{ fontSize:14, fontWeight:700, color:C.text }}>{r.title}</div>
+                  <div style={{ fontSize:11, color:C.muted }}>📍 {AREAS.find(a=>a.id===r.area)?.name}</div>
+                </div>
+              </div>
+            </div>
+            {[
+              ["Check-In",  rentalCheckIn || "—"],
+              ["Check-Out", rentalCheckOut || "Not specified"],
+              ["Duration",  `${rentalQty} ${durLabel}`],
+              ["Payment",   rentalPay.toUpperCase()],
+              ["Base Rate", `${fmt(rateVal)} × ${rentalQty}`],
+              ...(rentalPromoDisc > 0 ? [["Promo Discount", `-${fmt(rentalPromoDisc)}`]] : []),
+              ["Total", fmt(finalAmt)],
+            ].map(([k,v]) => (
+              <div key={k} style={S.irow}>
+                <span style={{ color:C.muted }}>{k}</span>
+                <span style={{ fontWeight:k==="Total"?800:600, color:k==="Total"?C.rentalDark:k.includes("Discount")?C.green:C.text }}>{v}</span>
+              </div>
+            ))}
+            <div style={{ background:"#F0F7FF", borderRadius:10, padding:"9px 12px", fontSize:12, color:C.rentalDark, margin:"10px 0" }}>
+              🌟 Earn {Math.floor(finalAmt * POINTS_PER_NPR)} pts on this rental!
+            </div>
+            <div style={{ background:"#FFF8F0", borderRadius:10, padding:"9px 12px", fontSize:12, color:C.orange, marginBottom:14 }}>
+              ⚠️ Full refund if cancelled 48h+ before check-in
+            </div>
+            <div style={{ display:"flex", gap:8 }}>
+              <button style={S.btnS} onClick={()=>setRentalBookStep(3)}>← Back</button>
+              <button style={{ ...S.btnB, flex:2, padding:12, borderRadius:12 }} onClick={confirmRentalBooking}>Confirm & Pay</button>
+            </div>
+          </div>
+        )}
+        <div style={{ height:100 }} />
+      </>
+    );
+  };
+
+  // ── RENTAL SUCCESS ─────────────────────────────────────────────────────────
+  const renderRentalSuccess = () => (
+    <div style={{ textAlign:"center", padding:"60px 24px" }}>
+      <div style={{ fontSize:72, marginBottom:16 }}>🏠</div>
+      <div style={{ fontSize:22, fontWeight:800, color:C.text, marginBottom:8 }}>Reservation Confirmed!</div>
+      <div style={{ fontSize:13, color:C.muted, marginBottom:24 }}>SMS sent to +977-{user?.phone} · Host will contact you within 2 hours</div>
+      <div style={{ background:C.rentalLight, border:`1px solid ${C.rentalBr}`, borderRadius:18, padding:20, marginBottom:20, display:"inline-block" }}>
+        <div style={{ fontSize:36, fontWeight:800, color:C.rentalDark }}>+{Math.floor((rentalBookings[0]?.amount||0) * POINTS_PER_NPR)} pts</div>
+        <div style={{ fontSize:12, color:C.muted }}>Loyalty points earned!</div>
+      </div>
+      <div style={{ fontSize:12, color:C.muted }}>Redirecting to dashboard…</div>
+    </div>
+  );
+
+  // ── PROVIDER PROFILE ──────────────────────────────────────────────────────
+  const renderProfile = () => {
+    const p = selProvider; if (!p) return null;
+    const svc  = SERVICES.find(s=>s.id===p.service);
+    const area = AREAS.find(a=>a.id===p.area);
+    return (
+      <>
+        <div style={S.fhdr}>
+          <button style={S.backBtn} onClick={()=>setScreen("home")}>←</button>
+          <div style={{ fontSize:16, fontWeight:700, color:C.text }}>Provider Profile</div>
+        </div>
+        <div style={{ background:`linear-gradient(135deg,${C.red},${C.redL})`, padding:"24px 16px 40px", textAlign:"center" }}>
+          <div style={{ fontSize:52, marginBottom:8 }}>{p.image}</div>
+          <div style={{ fontSize:20, fontWeight:800, color:C.white }}>{p.name}</div>
+          <div style={{ fontSize:13, color:"rgba(255,255,255,.8)", marginBottom:8 }}>{svc?.label} · {p.exp} years exp</div>
+          <div style={{ display:"flex", justifyContent:"center", gap:8 }}>
+            <BadgeChip badge={p.badge}/>
+            <span style={S.chip(p.available?C.greenBg:"#FFF3E0", p.available?C.green:C.orange)}>{p.available?"Available":"Busy"}</span>
+          </div>
+        </div>
+        <div style={{ margin:"-20px 14px 12px", background:C.white, borderRadius:18, padding:18, boxShadow:"0 4px 20px rgba(0,0,0,.1)", border:`1px solid ${C.border}`, display:"flex", justifyContent:"space-around" }}>
+          {[[p.rating+"","Rating"],[p.reviewCount+"","Reviews"],[p.jobs+"","Jobs"],[`${fmt(p.price)}/${svc?.priceType||"hr"}`,"Rate"]].map(([val,lbl]) => (
+            <div key={lbl} style={{ textAlign:"center" }}>
+              <div style={{ fontSize:15, fontWeight:800, color:C.red }}>{val}</div>
+              <div style={{ fontSize:10, color:C.muted }}>{lbl}</div>
+            </div>
+          ))}
+        </div>
+        <div style={S.card}>
+          <div style={{ fontSize:13, fontWeight:700, color:C.text, marginBottom:6 }}>⏰ {p.workingHours?.start}–{p.workingHours?.end}</div>
+          <div style={{ display:"flex", gap:5, flexWrap:"wrap" }}>
+            {["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((d, i) => {
+              const avail = p.workingDays?.includes(i);
+              return <span key={d} style={{ padding:"3px 10px", borderRadius:20, fontSize:11, fontWeight:700, background:avail?C.greenBg:"#FFF3E0", color:avail?C.green:C.orange }}>{d}</span>;
+            })}
+          </div>
+        </div>
+        <div style={S.card}><div style={{ fontSize:13, color:C.muted }}>{p.bio}</div></div>
+        <div style={S.card}>
+          <div style={{ fontSize:13, fontWeight:700, color:C.text, marginBottom:8 }}>🛠️ Skills</div>
+          <div style={{ display:"flex", flexWrap:"wrap", gap:6 }}>
+            {p.skills.map(sk => <span key={sk} style={{ background:C.surface, border:`1px solid ${C.border}`, borderRadius:20, padding:"4px 12px", fontSize:12, color:C.text }}>{sk}</span>)}
+          </div>
+        </div>
+        <div style={{ padding:"0 14px 100px" }}>
+          <button style={{ ...S.btnP, width:"100%", padding:"14px 0", borderRadius:13, fontSize:15 }} onClick={()=>{ setBookStep(1); setScreen("booking"); }}>📅 Book Now</button>
+        </div>
+      </>
+    );
+  };
+
+  // ── SERVICE BOOKING ────────────────────────────────────────────────────────
+  const renderBooking = () => {
+    const price  = selProvider?.price || 0;
+    const ptDisc = usePoints ? Math.floor(Math.min(points * POINTS_TO_NPR, price * 0.2)) : 0;
+    const refDisc = refCredits >= REF_YOU ? REF_YOU : 0;
+    const final  = Math.max(0, price - ptDisc - refDisc - promoDisc);
+    return (
+      <>
+        <div style={S.fhdr}>
+          <button style={S.backBtn} onClick={()=>setScreen("home")}>←</button>
+          <div><div style={{ fontSize:16, fontWeight:700, color:C.text }}>Book Service</div><div style={{ fontSize:11, color:C.muted }}>{selProvider?.name}</div></div>
+        </div>
+        <div style={S.steps}>{[1,2,3,4].map(n => <div key={n} style={S.step(n<=bookStep)} />)}</div>
+        {bookStep===1 && (
+          <div style={S.scard}>
+            <div style={{ fontSize:14, fontWeight:700, color:C.text, marginBottom:12 }}>📅 Select Date & Time</div>
+            <input type="datetime-local" style={{ ...S.inp, marginBottom:12 }} value={bookDate} onChange={e=>setBookDate(e.target.value)} min={new Date().toISOString().slice(0,16)} />
+            <div style={S.lbl}>Notes (Optional)</div>
+            <textarea style={{ ...S.inp, minHeight:70, resize:"vertical", marginBottom:12 }} placeholder="Describe the issue..." value={bookNote} onChange={e=>setBookNote(e.target.value)} />
+            <button style={{ ...S.btnP, width:"100%", padding:12, opacity:bookDate?1:0.5 }} onClick={()=>bookDate&&setBookStep(2)}>Next →</button>
+          </div>
+        )}
+        {bookStep===2 && (
+          <div style={S.scard}>
+            <div style={{ fontSize:14, fontWeight:700, color:C.text, marginBottom:12 }}>📍 Address</div>
+            {["Home - Lalitpur","Office - Kathmandu","Thamel","Baneshwor"].map(a => (
+              <div key={a} style={S.optItem(bookAddr===a)} onClick={()=>setBookAddr(a)}><span>📍 {a}</span>{bookAddr===a&&<span style={{ color:C.red }}>✓</span>}</div>
+            ))}
+            <div style={{ display:"flex", gap:8, marginTop:4 }}>
+              <button style={S.btnS} onClick={()=>setBookStep(1)}>← Back</button>
+              <button style={S.btnP} onClick={()=>setBookStep(3)}>Next →</button>
+            </div>
+          </div>
+        )}
+        {bookStep===3 && (
+          <div style={S.scard}>
+            <div style={{ fontSize:14, fontWeight:700, color:C.text, marginBottom:12 }}>💳 Payment Method</div>
+            {[["esewa","eSewa","🟢"],["khalti","Khalti","🟣"],["cash","Cash on Day","💵"]].map(([id,lbl,ic]) => (
+              <div key={id} style={S.optItem(bookPay===id)} onClick={()=>setBookPay(id)}>
+                <div style={{ display:"flex", alignItems:"center", gap:10 }}><span>{ic}</span><span style={{ fontWeight:600 }}>{lbl}</span></div>
+                {bookPay===id && <span style={{ color:C.red }}>✓</span>}
+              </div>
+            ))}
+            {points >= 100 && (
+              <div style={{ background:"#FFFDE7", border:"1px solid #FFE082", borderRadius:12, padding:12, marginTop:4 }}>
+                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                  <div><div style={{ fontSize:12, fontWeight:700, color:C.orange }}>🌟 Use Points ({points})</div><div style={{ fontSize:11, color:C.muted }}>Up to {fmt(Math.floor(Math.min(points*POINTS_TO_NPR,price*0.2)))} off</div></div>
+                  <div style={{ width:40, height:22, borderRadius:11, background:usePoints?C.green:C.border, cursor:"pointer", position:"relative" }} onClick={()=>setUsePoints(v=>!v)}>
+                    <div style={{ width:18, height:18, borderRadius:"50%", background:C.white, position:"absolute", top:2, left:usePoints?20:2, transition:"left .2s" }} />
+                  </div>
+                </div>
+              </div>
+            )}
+            <div style={{ background:C.greenBg, border:`1px solid ${C.greenBr}`, borderRadius:12, padding:12, marginTop:8 }}>
+              <div style={{ fontSize:12, fontWeight:700, color:C.green, marginBottom:8 }}>🎟️ Promo Code</div>
+              <div style={{ display:"flex", gap:8 }}>
+                <input style={{ ...S.inp, flex:1, fontSize:12, padding:"8px 11px" }} placeholder="e.g. WELCOME100" value={promoInput} onChange={e=>setPromoInput(e.target.value.toUpperCase())} />
+                <button style={{ ...S.btnG, flex:"0 0 auto", padding:"8px 14px", borderRadius:10, fontSize:12 }} onClick={applyPromo}>Apply</button>
+              </div>
+              {promoMsg && <div style={{ marginTop:6, fontSize:12, color:promoMsg.startsWith("✅")?C.green:C.red, fontWeight:600 }}>{promoMsg}</div>}
+            </div>
+            <div style={{ display:"flex", gap:8, marginTop:10 }}>
+              <button style={S.btnS} onClick={()=>setBookStep(2)}>← Back</button>
+              <button style={S.btnP} onClick={()=>setBookStep(4)}>Next →</button>
+            </div>
+          </div>
+        )}
+        {bookStep===4 && (
+          <div style={S.scard}>
+            <div style={{ fontSize:14, fontWeight:700, color:C.text, marginBottom:12 }}>✅ Confirm Booking</div>
+            {[["Provider",selProvider?.name],["Date",new Date(bookDate).toLocaleString()],["Address",bookAddr],["Payment",bookPay.toUpperCase()],["Amount",fmt(price)],...(ptDisc>0?[["Points Disc",`-${fmt(ptDisc)}`]]:[]),...(refDisc>0?[["Referral",`-${fmt(refDisc)}`]]:[]),...(promoDisc>0?[["Promo",`-${fmt(promoDisc)}`]]:[]),["Total",fmt(final)]].map(([k,v]) => (
+              <div key={k} style={S.irow}><span style={{ color:C.muted }}>{k}</span><span style={{ fontWeight:k==="Total"?800:600, color:k==="Total"?C.red:k.includes("Disc")||k==="Promo"||k==="Referral"?C.green:C.text }}>{v}</span></div>
+            ))}
+            <div style={{ background:"#F0FFF4", borderRadius:10, padding:"9px 12px", fontSize:12, color:C.green, margin:"10px 0" }}>🌟 Earn {Math.floor(final * POINTS_PER_NPR)} pts!</div>
+            <div style={{ display:"flex", gap:8 }}>
+              <button style={S.btnS} onClick={()=>setBookStep(3)}>← Back</button>
+              <button style={{ ...S.btnP, flex:2, padding:12 }} onClick={confirmBooking}>Confirm & Pay</button>
+            </div>
+          </div>
+        )}
+        <div style={{ height:100 }} />
+      </>
+    );
+  };
+
+  // ── BOOKING SUCCESS ───────────────────────────────────────────────────────
+  const renderBookingSuccess = () => (
+    <div style={{ textAlign:"center", padding:"60px 24px" }}>
+      <div style={{ fontSize:72, marginBottom:16 }}>🎉</div>
+      <div style={{ fontSize:22, fontWeight:800, color:C.text, marginBottom:8 }}>Booking Confirmed!</div>
+      <div style={{ fontSize:13, color:C.muted, marginBottom:24 }}>SMS sent to +977-{user?.phone}</div>
+      <div style={{ background:C.greenBg, border:`1px solid ${C.greenBr}`, borderRadius:18, padding:20, marginBottom:20, display:"inline-block" }}>
+        <div style={{ fontSize:36, fontWeight:800, color:C.green }}>+{Math.floor((bookings[0]?.amount||0) * POINTS_PER_NPR)} pts</div>
+        <div style={{ fontSize:12, color:C.muted }}>Points earned!</div>
+      </div>
+      <div style={{ fontSize:12, color:C.muted }}>Redirecting to dashboard…</div>
+    </div>
+  );
+
+  // ── DASHBOARD ─────────────────────────────────────────────────────────────
+  const renderDashboard = () => (
+    <>
+      <div style={{ background:`linear-gradient(135deg,${C.red},${C.redL})`, padding:"16px 16px 20px" }}>
+        <div style={{ fontSize:20, fontWeight:800, color:C.white }}>👋 Hi, {user?.name?.split(" ")[0]}!</div>
+      </div>
+      <div style={{ padding:"12px 14px 0" }}>
+        <div style={{ display:"flex", gap:8, marginBottom:12, flexWrap:"wrap" }}>
+          {[["bookings",`Services (${bookings.length})`],["rentals",`Rentals (${rentalBookings.length})`],["saved",`Saved (${saved.length + savedRentals.length})`]].map(([id,lbl]) => (
+            <button key={id} style={S.tabBtn(dashTab===id, id==="rentals"?C.rentalDark:C.red)} onClick={()=>setDashTab(id)}>{lbl}</button>
+          ))}
+        </div>
+
+        {dashTab==="bookings" && (
+          bookings.length === 0
+            ? <div style={{ textAlign:"center", padding:"40px 0", color:C.muted }}>
+                <div style={{ fontSize:44 }}>📋</div>
+                <div style={{ fontSize:14, fontWeight:600, margin:"10px 0" }}>No bookings yet.</div>
+                <button style={{ ...S.btnP, padding:"11px 22px", borderRadius:12 }} onClick={()=>setScreen("home")}>Browse Services</button>
+              </div>
+            : bookings.map(b => {
+                const sc = STATUS_COLOR[b.status] || ["#E3F2FD","#1565C0"];
+                return (
+                  <div key={b.id} style={S.card}>
+                    <div style={{ display:"flex", justifyContent:"space-between", marginBottom:5 }}>
+                      <div style={{ fontSize:10, color:C.muted }}>{b.id}</div>
+                      <span style={S.chip(sc[0], sc[1])}>{STATUS_ICON[b.status]} {STATUS_LABEL[b.status]}</span>
+                    </div>
+                    <div style={{ fontSize:14, fontWeight:700, color:C.text }}>{b.provider.name}</div>
+                    <div style={{ fontSize:12, color:C.muted }}>📅 {new Date(b.date).toLocaleString()} · 📍 {b.address}</div>
+                    <div style={{ fontSize:16, fontWeight:800, color:C.red, marginTop:6 }}>{fmt(b.amount)}</div>
+                    <div style={{ display:"flex", gap:8, marginTop:10, flexWrap:"wrap" }}>
+                      <button style={{ ...S.btnS, fontSize:12 }} onClick={()=>{ setSelBooking(b); setScreen("invoice"); }}>🧾 Invoice</button>
+                      {b.status==="upcoming" && <button style={{ ...S.btnS, fontSize:12, color:C.red }} onClick={()=>{ setSelBooking(b); setCancelStep(1); setCancelReason(null); setScreen("cancel"); }}>✕ Cancel</button>}
+                      {b.status==="completed" && !b.reviewed && <button style={{ ...S.btnP, fontSize:12 }} onClick={()=>{ setReviewBooking(b); setScreen("review"); }}>⭐ Review</button>}
+                    </div>
+                  </div>
+                );
+              })
+        )}
+
+        {dashTab==="rentals" && (
+          rentalBookings.length === 0
+            ? <div style={{ textAlign:"center", padding:"40px 0", color:C.muted }}>
+                <div style={{ fontSize:44 }}>🏠</div>
+                <div style={{ fontSize:14, fontWeight:600, margin:"10px 0" }}>No rental bookings yet.</div>
+                <button style={{ ...S.btnB, padding:"11px 22px", borderRadius:12 }} onClick={()=>{ setHomeTab("rentals"); setScreen("home"); }}>Browse Rentals</button>
+              </div>
+            : rentalBookings.map(rb => (
+                <div key={rb.id} style={{ ...S.card, border:`1px solid ${C.rentalBr}` }}>
+                  <div style={{ display:"flex", justifyContent:"space-between", marginBottom:5 }}>
+                    <div style={{ fontSize:10, color:C.muted, fontWeight:700 }}>{rb.id}</div>
+                    <span style={S.chip(C.rentalLight, C.rentalDark)}>🏠 {rb.status}</span>
+                  </div>
+                  <div style={{ display:"flex", gap:12, alignItems:"center" }}>
+                    <span style={{ fontSize:32 }}>{rb.rental?.image}</span>
+                    <div style={{ flex:1 }}>
+                      <div style={{ fontSize:14, fontWeight:700, color:C.text }}>{rb.rental?.title}</div>
+                      <div style={{ fontSize:12, color:C.muted }}>📍 {AREAS.find(a=>a.id===rb.rental?.area)?.name}</div>
+                      <div style={{ fontSize:12, color:C.muted }}>📅 Check-in: {rb.checkIn || "TBD"}{rb.checkOut?` → ${rb.checkOut}`:""}</div>
+                      <div style={{ fontSize:12, color:C.muted }}>{rb.qty} {rb.durType === "daily" ? "night(s)" : rb.durType === "weekly" ? "week(s)" : "month(s)"}</div>
+                    </div>
+                  </div>
+                  <div style={{ fontSize:16, fontWeight:800, color:C.rentalDark, marginTop:8 }}>{fmt(rb.amount)}</div>
+                  {rb.promoDisc > 0 && <div style={{ fontSize:11, color:C.green }}>🎁 Saved {fmt(rb.promoDisc)}</div>}
+                </div>
+              ))
+        )}
+
+        {dashTab==="saved" && (
+          saved.length === 0 && savedRentals.length === 0
+            ? <div style={{ textAlign:"center", padding:"40px 0", color:C.muted }}>
+                <div style={{ fontSize:44 }}>💔</div>
+                <div style={{ fontSize:14, fontWeight:600 }}>No saved items yet.</div>
+              </div>
+            : <>
+                {saved.map(p => (
+                  <div key={p.id} style={S.card}>
+                    <div style={{ display:"flex", gap:12, alignItems:"center" }}>
+                      <div style={{ width:44, height:44, background:C.surface, borderRadius:12, display:"flex", alignItems:"center", justifyContent:"center", fontSize:22 }}>{p.image}</div>
+                      <div style={{ flex:1 }}>
+                        <div style={{ fontSize:14, fontWeight:700, color:C.text }}>{p.name}</div>
+                        <div style={{ fontSize:11, color:C.muted }}>🔧 Service · ⭐ {p.rating} · {fmt(p.price)}</div>
+                      </div>
+                      <button style={{ ...S.btnP, padding:"8px 14px", fontSize:12 }} onClick={()=>{ setSelProvider(p); setBookStep(1); setScreen("booking"); }}>Book</button>
+                    </div>
+                  </div>
+                ))}
+                {savedRentals.map(r => (
+                  <div key={r.id} style={{ ...S.card, border:`1px solid ${C.rentalBr}` }}>
+                    <div style={{ display:"flex", gap:12, alignItems:"center" }}>
+                      <div style={{ width:44, height:44, background:C.rentalLight, borderRadius:12, display:"flex", alignItems:"center", justifyContent:"center", fontSize:22 }}>{r.image}</div>
+                      <div style={{ flex:1 }}>
+                        <div style={{ fontSize:14, fontWeight:700, color:C.text }}>{r.title}</div>
+                        <div style={{ fontSize:11, color:C.muted }}>🏠 Rental · 📍 {AREAS.find(a=>a.id===r.area)?.name}</div>
+                        <div style={{ fontSize:11, color:C.rentalDark, fontWeight:700 }}>From {fmt(r.dailyRate)}/night</div>
+                      </div>
+                      <button style={{ ...S.btnB, padding:"8px 14px", fontSize:12 }} onClick={()=>{ setSelRental(r); setRentalDurType("daily"); setScreen("rentalDetail"); }}>View</button>
+                    </div>
+                  </div>
+                ))}
+              </>
+        )}
+      </div>
+      <div style={{ height:100 }} />
+    </>
+  );
+
+  // ── CANCEL / REVIEW / INVOICE ─────────────────────────────────────────────
+  const renderCancel = () => {
+    if (!selBooking) return null;
+    const ref    = getCancelRefund(selBooking.date);
+    const refAmt = Math.round(selBooking.amount * ref.pct / 100);
+    return (
+      <>
+        <div style={S.fhdr}><button style={S.backBtn} onClick={()=>{ setScreen("dashboard"); setCancelStep(1); }}>←</button><div style={{ fontSize:16, fontWeight:700, color:C.text }}>Cancel Booking</div></div>
+        <div style={{ padding:"12px 14px 0" }}>
+          {cancelStep===1 && (<>
+            <div style={{ fontSize:14, fontWeight:700, color:C.text, marginBottom:10 }}>Reason for cancellation</div>
+            {CANCEL_REASONS.map(r => (<div key={r.id} style={S.optItem(cancelReason===r.id)} onClick={()=>setCancelReason(r.id)}><span>{r.label}</span>{cancelReason===r.id&&<span style={{ color:C.red }}>✓</span>}</div>))}
+            <button style={{ ...S.btnP, width:"100%", padding:13, borderRadius:13, marginTop:4, opacity:cancelReason?1:0.4 }} onClick={()=>cancelReason&&setCancelStep(2)}>Next →</button>
+          </>)}
+          {cancelStep===2 && (<>
+            <div style={{ background:refAmt>0?C.greenBg:"#FFF5F5", border:`1px solid ${refAmt>0?C.greenBr:"#FFCDD2"}`, borderRadius:18, padding:18, textAlign:"center", marginBottom:12 }}>
+              <div style={{ fontSize:36, fontWeight:800, color:refAmt>0?C.green:C.red }}>{fmt(refAmt)}</div>
+              <div style={{ fontSize:12, color:C.muted }}>Refund amount ({ref.label})</div>
+            </div>
+            <div style={{ display:"flex", gap:8 }}>
+              <button style={S.btnS} onClick={()=>setCancelStep(1)}>← Back</button>
+              <button style={{ flex:2, background:C.red, border:"none", color:C.white, padding:"13px 0", borderRadius:12, fontSize:14, fontWeight:700, cursor:"pointer", fontFamily:"inherit" }} onClick={confirmCancel}>Confirm Cancel</button>
+            </div>
+          </>)}
+          {cancelStep===3 && (
+            <div style={{ textAlign:"center", padding:"24px 0" }}>
+              <div style={{ fontSize:60, marginBottom:14 }}>✅</div>
+              <div style={{ fontSize:20, fontWeight:800, color:C.text }}>Booking Cancelled!</div>
+              <div style={{ fontSize:13, color:C.muted, margin:"8px 0 20px" }}>{refAmt>0?`${fmt(refAmt)} refunded in 3–5 days.`:"No refund."}</div>
+              <button style={{ ...S.btnP, width:"100%", padding:13, borderRadius:13 }} onClick={()=>{ setScreen("dashboard"); setCancelStep(1); }}>Back to Dashboard</button>
+            </div>
+          )}
+        </div>
+        <div style={{ height:100 }} />
+      </>
+    );
+  };
+
+  const renderReview = () => (
+    <>
+      <div style={S.fhdr}><button style={S.backBtn} onClick={()=>setScreen("dashboard")}>←</button><div style={{ fontSize:16, fontWeight:700, color:C.text }}>Write Review</div></div>
+      <div style={S.scard}>
+        <div style={{ textAlign:"center", marginBottom:16 }}>
+          <div style={{ fontSize:40, marginBottom:8 }}>{reviewBooking?.provider?.image}</div>
+          <div style={{ fontSize:16, fontWeight:700, color:C.text }}>{reviewBooking?.provider?.name}</div>
+        </div>
+        <div style={S.lbl}>Your Rating</div>
+        <div style={{ marginBottom:14 }}><StarPicker value={reviewRating} onChange={setReviewRating}/></div>
+        <textarea style={{ ...S.inp, minHeight:100, resize:"vertical", marginBottom:14 }} placeholder="Share your experience..." value={reviewText} onChange={e=>setReviewText(e.target.value)} />
+        <button style={{ ...S.btnP, width:"100%", padding:13, borderRadius:13, opacity:reviewText.trim()?1:0.4 }} onClick={submitReview}>Submit Review</button>
+      </div>
+    </>
+  );
+
+  const renderInvoice = () => {
+    if (!selBooking) return null;
+    const tax = Math.round(selBooking.amount * VAT);
+    return (
+      <>
+        <div style={S.fhdr}><button style={S.backBtn} onClick={()=>setScreen("dashboard")}>←</button><div style={{ fontSize:16, fontWeight:700, color:C.text }}>Tax Invoice</div></div>
+        <div style={{ margin:14, background:C.white, borderRadius:20, padding:22, boxShadow:"0 4px 20px rgba(0,0,0,.07)", border:`1px solid ${C.border}` }}>
+          <div style={{ display:"flex", justifyContent:"space-between", marginBottom:18 }}>
+            <div><div style={{ fontSize:20, fontWeight:800, color:C.red }}>GharSewa 🏠</div><div style={{ fontSize:11, color:C.muted }}>PAN: 123456789</div></div>
+            <div style={{ textAlign:"right" }}><div style={{ fontSize:12, fontWeight:700, color:C.red }}>{selBooking.id}</div><div style={{ fontSize:10, color:C.muted }}>{new Date().toLocaleDateString()}</div></div>
+          </div>
+          {[["Provider",selBooking.provider.name],["Date",new Date(selBooking.date).toLocaleString()],["Address",selBooking.address],["Payment",selBooking.payment?.toUpperCase()],["Amount",fmt(selBooking.originalAmount||selBooking.amount)],...(selBooking.ptDisc>0?[["Points",`-${fmt(selBooking.ptDisc)}`]]:[]),...(selBooking.refDisc>0?[["Referral",`-${fmt(selBooking.refDisc)}`]]:[]),...(selBooking.promoDisc>0?[["Promo",`-${fmt(selBooking.promoDisc)}`]]:[]),["Sub-total",fmt(selBooking.amount)],["VAT (13%)",fmt(tax)],["Total",fmt(selBooking.amount+tax)]].map(([k,v]) => (
+            <div key={k} style={S.irow}><span style={{ color:C.muted }}>{k}</span><span style={{ fontWeight:k==="Total"?800:600, color:k==="Total"?C.red:k.includes("Disc")||k==="Promo"||k==="Referral"?C.green:C.text }}>{v}</span></div>
+          ))}
+        </div>
+      </>
+    );
+  };
+
+  // ── NOTIFICATIONS ─────────────────────────────────────────────────────────
+  const renderNotifs = () => (
+    <>
+      <div style={{ background:`linear-gradient(135deg,${C.red},${C.redL})`, padding:"16px 16px 20px" }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+          <div style={{ fontSize:20, fontWeight:800, color:C.white }}>🔔 Notifications</div>
+          {unread > 0 && <button style={{ background:"rgba(255,255,255,.2)", border:"none", color:C.white, padding:"5px 12px", borderRadius:20, fontSize:11, cursor:"pointer", fontFamily:"inherit" }} onClick={()=>{ const u=notifs.map(n=>({...n,read:true})); setNotifs(u); ps("gs4_notifs",u); }}>Mark all read</button>}
+        </div>
+      </div>
+      <div style={{ padding:"12px 14px 0" }}>
+        {notifs.length === 0
+          ? <div style={{ textAlign:"center", padding:"48px 0", color:C.muted }}><div style={{ fontSize:48 }}>🔔</div><div style={{ fontSize:14, fontWeight:600, marginTop:10 }}>No notifications yet</div></div>
+          : notifs.map(n => (
+              <div key={n.id} style={{ ...S.card, margin:"0 0 10px", cursor:"pointer", background:n.read?C.white:"#FFF8F8" }} onClick={()=>{ const u=notifs.map(x=>x.id===n.id?{...x,read:true}:x); setNotifs(u); ps("gs4_notifs",u); }}>
+                <div style={{ display:"flex", gap:10 }}>
+                  <span style={{ fontSize:22 }}>{n.icon}</span>
+                  <div style={{ flex:1 }}><div style={{ fontSize:13, fontWeight:700, color:C.text }}>{n.title}</div><div style={{ fontSize:12, color:C.muted }}>{n.body}</div></div>
+                  {!n.read && <div style={{ width:8, height:8, borderRadius:"50%", background:C.red, flexShrink:0, marginTop:4 }} />}
+                </div>
+              </div>
+            ))
+        }
+      </div>
+      <div style={{ height:100 }} />
+    </>
+  );
+
+  // ── LOYALTY ───────────────────────────────────────────────────────────────
+  const renderLoyalty = () => (
+    <>
+      <div style={{ background:`linear-gradient(135deg,${lv.color},${lv.color}CC)`, padding:"20px 16px 24px" }}>
+        <div style={{ display:"flex", alignItems:"center", gap:12, marginBottom:16 }}>
+          <span style={{ fontSize:40 }}>{lv.icon}</span>
+          <div><div style={{ fontSize:22, fontWeight:800, color:C.white }}>{lv.name} Member</div><div style={{ fontSize:12, color:"rgba(255,255,255,.8)" }}>{points.toLocaleString()} pts</div></div>
+        </div>
+        {nextLv && (
+          <>
+            <div style={{ background:"rgba(255,255,255,.2)", borderRadius:8, height:8, overflow:"hidden" }}>
+              <div style={{ width:`${prog}%`, height:"100%", background:C.white, borderRadius:8 }} />
+            </div>
+            <div style={{ fontSize:11, color:"rgba(255,255,255,.8)", marginTop:4 }}>{nextLv.min-points} pts to {nextLv.name}</div>
+          </>
+        )}
+      </div>
+      <div style={{ padding:"12px 14px 100px" }}>
+        <div style={{ ...S.card, margin:"0 0 12px", background:"#FFFDE7", border:"1px solid #FFE082" }}>
+          <div style={{ fontSize:12, color:C.muted, lineHeight:1.7 }}>• Earn <strong>1 pt per NPR 10</strong> spent<br/>• Redeem <strong>2 pts = NPR 1</strong> off next booking<br/>• Valid for both services and rentals!</div>
+        </div>
+        {pointsHistory.map(h => (
+          <div key={h.id} style={{ ...S.card, margin:"0 0 8px" }}>
+            <div style={{ display:"flex", justifyContent:"space-between" }}>
+              <div><div style={{ fontSize:13, fontWeight:600, color:C.text }}>{h.reason}</div><div style={{ fontSize:11, color:C.muted }}>{h.date}</div></div>
+              <div style={{ fontSize:15, fontWeight:800, color:C.green }}>+{h.earned} pts</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+
+  // ── REFERRAL ──────────────────────────────────────────────────────────────
+  const renderReferral = () => (
+    <>
+      <div style={{ background:`linear-gradient(135deg,${C.purple},#9C27B0)`, padding:"20px 16px 24px" }}>
+        <div style={{ fontSize:20, fontWeight:800, color:C.white, marginBottom:4 }}>🎁 Refer & Earn</div>
+        <div style={{ fontSize:12, color:"rgba(255,255,255,.8)" }}>Share your code, both get discount credit!</div>
+      </div>
+      <div style={{ padding:"14px 14px 100px" }}>
+        {myCode && (
+          <div style={{ ...S.card, margin:"0 0 14px", background:C.purpleBg, border:`1px solid ${C.purple}33` }}>
+            <div style={{ fontSize:13, fontWeight:700, color:C.purple, marginBottom:8 }}>🔑 Your Referral Code</div>
+            <div style={{ background:C.white, borderRadius:10, padding:"12px 16px", fontFamily:"monospace", fontSize:22, fontWeight:800, color:C.purple, letterSpacing:4, textAlign:"center", marginBottom:8 }}>{myCode}</div>
+            <button style={{ ...S.btnP, width:"100%", background:C.purple, padding:10, borderRadius:10, fontSize:12 }} onClick={()=>{ try{navigator.clipboard?.writeText(myCode);}catch{} push("✅","Code Copied!","Share with friends","success"); }}>📋 Copy Code</button>
+          </div>
+        )}
+        <div style={S.card}>
+          <div style={{ fontSize:13, fontWeight:700, color:C.text, marginBottom:10 }}>🎟️ Enter a friend's code</div>
+          <div style={{ display:"flex", gap:8 }}>
+            <input style={{ ...S.inp, flex:1 }} placeholder="e.g. GS8821" value={codeInput} onChange={e=>setCodeInput(e.target.value.toUpperCase())} />
+            <button style={{ ...S.btnP, flex:"0 0 auto", padding:"10px 16px", borderRadius:11 }} onClick={applyRefCode}>Apply</button>
+          </div>
+          {codeMsg && <div style={{ marginTop:8, fontSize:12, color:codeMsg.startsWith("✅")?C.green:C.red, fontWeight:600 }}>{codeMsg}</div>}
+        </div>
+      </div>
+    </>
+  );
+
+  // ── SUPPORT ───────────────────────────────────────────────────────────────
+  const renderSupport = () => (
+    <>
+      <div style={{ background:`linear-gradient(135deg,${C.red},${C.redL})`, padding:"16px 16px 20px" }}>
+        <div style={{ fontSize:20, fontWeight:800, color:C.white }}>🎧 Customer Support</div>
+        <div style={{ fontSize:11, color:"rgba(255,255,255,.7)", marginTop:2 }}>Response within 2 hours via SMS</div>
+      </div>
+      <div style={{ padding:"12px 14px 0" }}>
+        <div style={{ display:"flex", gap:8, marginBottom:14 }}>
+          {[["new","New Ticket"],["mine",`My Tickets (${tickets.length})`]].map(([id,lbl]) => (
+            <button key={id} style={S.tabBtn(supportTab===id)} onClick={()=>setSupportTab(id)}>{lbl}</button>
+          ))}
+        </div>
+        {supportTab==="new" && (
+          ticketSent
+            ? <div style={{ textAlign:"center", padding:"40px 0" }}><div style={{ fontSize:60, marginBottom:14 }}>✅</div><div style={{ fontSize:18, fontWeight:800, color:C.text }}>Ticket Submitted!</div></div>
+            : <>
+                <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:8, marginBottom:14 }}>
+                  {SUPPORT_CATS.map(c => (
+                    <div key={c.id} style={{ padding:12, border:`${ticketCat===c.id?2:1}px solid ${ticketCat===c.id?C.red:C.border}`, borderRadius:13, cursor:"pointer", background:ticketCat===c.id?"#FFF8F8":C.white, textAlign:"center" }} onClick={()=>setTicketCat(c.id)}>
+                      <div style={{ fontSize:24, marginBottom:4 }}>{c.icon}</div>
+                      <div style={{ fontSize:11, fontWeight:700, color:ticketCat===c.id?C.red:C.text }}>{c.label}</div>
+                    </div>
+                  ))}
+                </div>
+                <textarea style={{ ...S.inp, minHeight:90, resize:"vertical", marginBottom:12 }} placeholder="Describe your issue..." value={ticketDesc} onChange={e=>setTicketDesc(e.target.value)} />
+                <button style={{ ...S.btnP, width:"100%", padding:12, borderRadius:13, opacity:ticketCat&&ticketDesc.trim()?1:0.4 }} onClick={submitTicket}>Submit Ticket</button>
+              </>
+        )}
+        {supportTab==="mine" && tickets.map(tk => {
+          const cat = SUPPORT_CATS.find(c=>c.id===tk.category);
+          return (
+            <div key={tk.id} style={S.card}>
+              <div style={{ display:"flex", justifyContent:"space-between", marginBottom:4 }}>
+                <div style={{ display:"flex", alignItems:"center", gap:6 }}><span>{cat?.icon}</span><span style={{ fontSize:13, fontWeight:700, color:C.text }}>{cat?.label}</span></div>
+                <span style={S.chip(C.blueBg, C.blue)}>{tk.status}</span>
+              </div>
+              <div style={{ fontSize:12, color:C.muted }}>{tk.description}</div>
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ height:100 }} />
+    </>
+  );
+
+  // ── FAQ ───────────────────────────────────────────────────────────────────
+  const renderFAQ = () => {
+    const faqs = [
+      { q:"How do I book a service?",           a:"Tap 'Browse Services', choose a provider, select date/time, enter address, choose payment and confirm. Done in under 2 minutes!" },
+      { q:"Are all providers verified?",         a:"Yes! Every provider submits their Citizenship Card and face photo. Our team manually verifies each one." },
+      { q:"What payment methods are accepted?",  a:"We accept eSewa, Khalti, and Cash. All digital payments are secured." },
+      { q:"Can I cancel a booking?",             a:"Yes. Cancel 24+ hours before service for a full refund. 6–24 hours: 50% refund. Less than 6 hours: no refund." },
+      { q:"How do I rent a house or room?",      a:"Tap 'Rent a Space' on the home tab, browse properties, choose your duration (daily, weekly, monthly), pick dates, and confirm. The host will contact you within 2 hours." },
+      { q:"What rental types are available?",    a:"Single Rooms, PG/Hostels, Apartments, Whole Houses, Villas, Cottages, and Office Spaces — all across Kathmandu Valley." },
+      { q:"Can I rent for just 1 day?",          a:"Yes! Daily rentals are available on most properties. Some villas and larger houses require a minimum 2–3 night stay." },
+      { q:"How do rewards points work?",         a:"Earn 1 point per NPR 10 spent. Redeem 2 points = NPR 1 off next booking. Works for both services and rentals." },
+    ];
+    return (
+      <>
+        <div style={S.fhdr}><button style={S.backBtn} onClick={()=>setScreen("more")}>←</button><div style={{ fontSize:16, fontWeight:700, color:C.text }}>FAQ</div></div>
+        <div style={{ padding:"12px 14px 100px" }}>
+          {faqs.map((f, i) => (
+            <div key={i} style={{ background:C.white, borderRadius:14, marginBottom:8, border:`1px solid ${faqOpen===i?C.red:C.border}`, overflow:"hidden" }}>
+              <div style={{ padding:"14px 16px", display:"flex", justifyContent:"space-between", alignItems:"center", cursor:"pointer" }} onClick={()=>setFaqOpen(faqOpen===i?null:i)}>
+                <div style={{ fontSize:13, fontWeight:700, color:C.text, flex:1, paddingRight:10 }}>{f.q}</div>
+                <span style={{ fontSize:16, color:C.red, flexShrink:0, transform:faqOpen===i?"rotate(180deg)":"none", transition:"transform .2s" }}>▼</span>
+              </div>
+              {faqOpen===i && <div style={{ padding:"0 16px 14px", fontSize:13, color:C.muted, lineHeight:1.7, borderTop:`1px solid ${C.surface}` }}>{f.a}</div>}
+            </div>
+          ))}
+        </div>
+      </>
+    );
+  };
+
+  // ── MORE ──────────────────────────────────────────────────────────────────
+  const renderMore = () => (
+    <>
+      <div style={{ background:`linear-gradient(135deg,${C.red},${C.redL})`, padding:"16px 16px 20px" }}>
+        <div style={{ fontSize:20, fontWeight:800, color:C.white }}>⚙️ More</div>
+      </div>
+      <div style={{ padding:14 }}>
+        {[
+          { icon:"🌟", label:"Rewards & Points", sub:`${points} pts · ${lv.name} ${lv.icon}`, sc:"loyalty", col:lv.color },
+          { icon:"🎁", label:"Refer & Earn",     sub:`Earn ${fmt(REF_YOU)} per referral`,        sc:"referral", col:C.purple },
+          { icon:"🎧", label:"Customer Support", sub:`${tickets.length} ticket(s)`,              sc:"support",  col:C.blue },
+          { icon:"❓", label:"FAQ",              sub:"Services & Rentals help",                   sc:"faq",      col:C.purple },
+        ].map(item => (
+          <div key={item.sc} style={{ background:C.white, borderRadius:16, padding:14, marginBottom:8, border:`1px solid ${C.border}`, cursor:"pointer", display:"flex", alignItems:"center", gap:12 }} onClick={()=>setScreen(item.sc)}>
+            <div style={{ width:44, height:44, borderRadius:12, background:`${item.col}18`, display:"flex", alignItems:"center", justifyContent:"center", fontSize:22, flexShrink:0 }}>{item.icon}</div>
+            <div style={{ flex:1 }}><div style={{ fontSize:14, fontWeight:700, color:C.text }}>{item.label}</div><div style={{ fontSize:11, color:C.muted, marginTop:1 }}>{item.sub}</div></div>
+            <span style={{ color:C.muted, fontSize:20 }}>›</span>
+          </div>
+        ))}
+        <div style={{ background:"#FFEBEE", border:"1px solid #FFCDD2", borderRadius:16, padding:14 }}>
+          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+            <div><div style={{ fontSize:14, fontWeight:700, color:C.red }}>🚪 Sign Out</div><div style={{ fontSize:11, color:C.muted }}>{user?.name} · {user?.phone}</div></div>
+            <button style={{ background:C.red, border:"none", color:C.white, padding:"8px 16px", borderRadius:10, fontSize:12, cursor:"pointer", fontFamily:"inherit", fontWeight:700 }} onClick={handleLogout}>Logout</button>
+          </div>
+        </div>
+      </div>
+      <div style={{ height:100 }} />
+    </>
+  );
+
+  // ─── ONBOARDING ──────────────────────────────────────────────────────────
+  if (appState === "worker") return <WorkerShell workerData={workerData} onLogout={handleLogout} />;
+  if (appState === "loading") return (
+    <div style={{ fontFamily:"'Mukta',sans-serif", maxWidth:430, margin:"0 auto", minHeight:"100vh", background:`linear-gradient(135deg,${C.red},${C.redL})`, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center" }}>
+      <div style={{ fontSize:64, marginBottom:16 }}>🏠</div>
+      <div style={{ fontSize:22, fontWeight:800, color:C.white }}>GharSewa</div>
+      <div style={{ fontSize:13, color:"rgba(255,255,255,.7)", marginTop:6 }}>Loading…</div>
+    </div>
+  );
+
+  if (appState === "onboarding") {
+    const renderOnboarding = () => {
+      if (obStep === 1) return (
+        <div style={{ minHeight:"100vh", background:`linear-gradient(150deg,${C.red},${C.redL},${C.orange})`, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", padding:"40px 24px" }}>
+          <div style={{ fontSize:80, marginBottom:20 }}>🏠</div>
+          <div style={{ fontSize:36, fontWeight:800, color:C.white, textAlign:"center", lineHeight:1.2, marginBottom:8 }}>GharSewa</div>
+          <div style={{ fontSize:16, color:"rgba(255,255,255,.85)", textAlign:"center", marginBottom:4, fontWeight:700 }}>घरसेवा</div>
+          <div style={{ fontSize:13, color:"rgba(255,255,255,.75)", textAlign:"center", marginBottom:8, fontStyle:"italic" }}>घरको काम र भाडा, अब एक क्लिकमा</div>
+          <div style={{ fontSize:12, color:"rgba(255,255,255,.7)", textAlign:"center", marginBottom:32 }}>Home services + Property Rentals · Kathmandu</div>
+          <div style={{ display:"flex", gap:10, marginBottom:24, flexWrap:"wrap", justifyContent:"center" }}>
+            {[["500+","Bookings"],["15+","Workers"],["40","Services"],["12","Rentals"]].map(([val,lbl]) => (
+              <div key={lbl} style={{ background:"rgba(255,255,255,.2)", borderRadius:14, padding:"10px 16px", textAlign:"center", minWidth:72 }}>
+                <div style={{ fontSize:18, fontWeight:800, color:C.white }}>{val}</div>
+                <div style={{ fontSize:10, color:"rgba(255,255,255,.75)" }}>{lbl}</div>
+              </div>
+            ))}
+          </div>
+          <button style={{ background:C.white, border:"none", color:C.red, padding:"15px 48px", borderRadius:16, fontSize:17, fontWeight:800, cursor:"pointer", fontFamily:"inherit", width:"100%", maxWidth:340 }} onClick={() => setObStep(2)}>Get Started →</button>
+        </div>
+      );
+      if (obStep === 2) return (
+        <div style={{ minHeight:"100vh", background:C.cream }}>
+          <div style={{ background:`linear-gradient(135deg,${C.red},${C.redL})`, padding:"24px 20px 28px" }}>
+            <div style={{ fontSize:11, color:"rgba(255,255,255,.7)", marginBottom:8, fontWeight:600, letterSpacing:1.5, textTransform:"uppercase" }}>Step 1 of 3</div>
+            <div style={{ fontSize:22, fontWeight:800, color:C.white }}>Who are you?</div>
+          </div>
+          <div style={{ padding:"24px 20px" }}>
+            {[["customer","🏠","I'm a Customer","Book services and rent spaces.",["Book services","Rent rooms/villas","Pay via eSewa/Khalti","Rewards points"]],["worker","👷","I'm a Service Worker","Offer home services and earn.",["Receive bookings","Track earnings","3 months FREE","Get verified"]]].map(([id,ic,title,desc,feats]) => (
+              <div key={id} style={{ background:role===id?"#FFF0ED":C.white, border:`${role===id?2:1}px solid ${role===id?C.red:C.border}`, borderRadius:20, padding:20, marginBottom:14, cursor:"pointer" }} onClick={()=>setRole(id)}>
+                <div style={{ display:"flex", gap:14, alignItems:"flex-start" }}>
+                  <div style={{ width:56, height:56, background:"#FFF0ED", borderRadius:16, display:"flex", alignItems:"center", justifyContent:"center", fontSize:30, flexShrink:0 }}>{ic}</div>
+                  <div style={{ flex:1 }}>
+                    <div style={{ fontSize:16, fontWeight:800, color:C.text, marginBottom:4 }}>{title}</div>
+                    <div style={{ fontSize:12, color:C.muted, marginBottom:8 }}>{desc}</div>
+                    <div style={{ display:"flex", flexWrap:"wrap", gap:5 }}>
+                      {feats.map(f => <span key={f} style={{ fontSize:10, background:"#FFF0ED", color:C.red, border:"1px solid #FFD0C4", padding:"3px 8px", borderRadius:10, fontWeight:600 }}>{f}</span>)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+            <button style={{ background:role?C.red:"#D1D5DB", border:"none", color:C.white, padding:"14px 0", borderRadius:14, fontSize:16, fontWeight:800, cursor:role?"pointer":"not-allowed", fontFamily:"inherit", width:"100%" }} onClick={() => role && setObStep(3)}>Continue →</button>
+          </div>
+        </div>
+      );
+      if (obStep === 3) return (
+        <div style={{ minHeight:"100vh", background:C.cream }}>
+          <div style={{ background:`linear-gradient(135deg,${C.red},${C.redL})`, padding:"24px 20px 28px" }}>
+            <div style={{ fontSize:11, color:"rgba(255,255,255,.7)", marginBottom:8, fontWeight:600, letterSpacing:1.5, textTransform:"uppercase" }}>Step 2 of {role==="worker"?"4":"3"}</div>
+            <div style={{ fontSize:22, fontWeight:800, color:C.white }}>{role==="worker"?"👷 Worker Details":"🏠 Your Details"}</div>
+          </div>
+          <div style={{ padding:"20px 20px 0" }}>
+            <div style={S.lbl}>Full Name</div>
+            <input style={{ ...S.inp, marginBottom:14 }} placeholder="Your full name" value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} />
+            <div style={S.lbl}>Phone Number</div>
+            <div style={{ display:"flex", gap:8, marginBottom:14 }}>
+              <input style={{ ...S.inp, width:68, textAlign:"center" }} value="+977" readOnly />
+              <input style={{ ...S.inp, flex:1 }} placeholder="98XXXXXXXX" value={form.phone} onChange={e=>setForm(f=>({...f,phone:e.target.value}))} maxLength={10} />
+            </div>
+            {!form.otpSent
+              ? <button style={{ ...S.btnP, width:"100%", padding:13, borderRadius:13, fontSize:15, opacity:form.name&&form.phone.length>=8?1:0.4 }} onClick={() => { if(form.name&&form.phone.length>=8) setForm(f=>({...f,otpSent:true})); }}>📱 Send OTP</button>
+              : <>
+                  <div style={S.lbl}>OTP (Enter any 4 digits — demo)</div>
+                  <input style={{ ...S.inp, textAlign:"center", letterSpacing:14, fontSize:26, marginBottom:14 }} maxLength={4} value={form.otp} onChange={e=>setForm(f=>({...f,otp:e.target.value}))} />
+                  <button style={{ ...S.btnP, width:"100%", padding:13, borderRadius:13, fontSize:15, opacity:form.otp.length>=4?1:0.4 }} onClick={() => { if(form.otp.length>=4) setObStep(role==="worker"?4:5); }}>✅ Verify & Continue →</button>
+                </>
+            }
+            <div style={{ textAlign:"center", marginTop:14 }}>
+              <button style={{ background:"none", border:"none", color:C.muted, fontSize:12, cursor:"pointer", fontFamily:"inherit" }} onClick={() => setObStep(2)}>← Back</button>
+            </div>
+          </div>
+        </div>
+      );
+      if (obStep === 4 && role === "worker") {
+        const WStep = wForm.step;
+        return (
+          <div style={{ minHeight:"100vh", background:C.cream }}>
+            <div style={{ background:`linear-gradient(135deg,${C.workerGreen},${C.workerL})`, padding:"20px 20px 24px" }}>
+              <div style={{ fontSize:11, color:"rgba(255,255,255,.7)", marginBottom:8, fontWeight:600, letterSpacing:1.5, textTransform:"uppercase" }}>Step 3 of 4</div>
+              <div style={{ display:"flex", gap:5, marginBottom:8 }}>{[1,2,3,4].map(n => <div key={n} style={{ flex:1, height:4, borderRadius:2, background:n<=WStep?"rgba(255,255,255,.9)":"rgba(255,255,255,.3)" }} />)}</div>
+              <div style={{ fontSize:18, fontWeight:800, color:C.white }}>{WStep===1?"🛠️ Service":WStep===2?"📍 Area & Rate":WStep===3?"📄 Documents":"📋 Plan"}</div>
+            </div>
+            <div style={{ padding:"20px 20px 0" }}>
+              {WStep===1 && (
+                <>
+                  <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:8, marginBottom:14 }}>
+                    {SERVICES.slice(0,16).map(s => (
+                      <div key={s.id} style={{ background:wForm.service===s.id?"#EFF8F3":C.white, border:`${wForm.service===s.id?2:1}px solid ${wForm.service===s.id?C.workerL:C.border}`, borderRadius:14, padding:11, cursor:"pointer", textAlign:"center" }} onClick={()=>setWForm(f=>({...f,service:s.id}))}>
+                        <div style={{ fontSize:22, marginBottom:4 }}>{s.icon}</div>
+                        <div style={{ fontSize:11, fontWeight:600, color:C.text }}>{s.label}</div>
+                      </div>
+                    ))}
+                  </div>
+                  <button style={{ background:wForm.service?C.workerGreen:"#D1D5DB", border:"none", color:C.white, padding:"13px 0", borderRadius:13, fontSize:15, fontWeight:800, cursor:wForm.service?"pointer":"not-allowed", fontFamily:"inherit", width:"100%" }} onClick={() => wForm.service && setWForm(f=>({...f,step:2}))}>Next →</button>
+                </>
+              )}
+              {WStep===2 && (
+                <>
+                  <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:8, marginBottom:12 }}>
+                    {AREAS.map(a => (
+                      <div key={a.id} style={{ background:wForm.area===a.id?"#EFF8F3":C.white, border:`${wForm.area===a.id?2:1}px solid ${wForm.area===a.id?C.workerL:C.border}`, borderRadius:12, padding:"10px 12px", cursor:"pointer", display:"flex", justifyContent:"space-between" }} onClick={()=>setWForm(f=>({...f,area:a.id}))}>
+                        <div style={{ fontSize:12, fontWeight:700, color:C.text }}>{a.name}</div>
+                        {wForm.area===a.id && <span style={{ color:C.workerL }}>✓</span>}
+                      </div>
+                    ))}
+                  </div>
+                  <input style={{ ...S.inp, marginBottom:10 }} type="number" placeholder="Rate (NPR)" value={wForm.price} onChange={e=>setWForm(f=>({...f,price:e.target.value}))} />
+                  <input style={{ ...S.inp, marginBottom:10 }} type="number" placeholder="Years of experience" value={wForm.exp} onChange={e=>setWForm(f=>({...f,exp:e.target.value}))} />
+                  <div style={{ display:"flex", gap:8 }}>
+                    <button style={{ ...S.btnS, flex:"0 0 auto", padding:"12px 18px" }} onClick={()=>setWForm(f=>({...f,step:1}))}>←</button>
+                    <button style={{ background:wForm.area&&wForm.price?C.workerGreen:"#D1D5DB", border:"none", color:C.white, padding:"12px 0", borderRadius:12, fontSize:14, fontWeight:800, cursor:wForm.area&&wForm.price?"pointer":"not-allowed", fontFamily:"inherit", flex:1 }} onClick={()=>wForm.area&&wForm.price&&setWForm(f=>({...f,step:3}))}>Next →</button>
+                  </div>
+                </>
+              )}
+              {WStep===3 && (
+                <>
+                  <div style={{ border:`2px dashed ${wForm.docUploaded?C.workerL:C.border}`, borderRadius:14, padding:20, textAlign:"center", cursor:"pointer", background:wForm.docUploaded?"#EFF8F3":"#FAFAFA", marginBottom:14 }} onClick={()=>setWForm(f=>({...f,docUploaded:true}))}>
+                    <div style={{ fontSize:30, marginBottom:8 }}>{wForm.docUploaded?"✅":"📤"}</div>
+                    <div style={{ fontSize:14, fontWeight:600, color:wForm.docUploaded?C.workerL:C.muted }}>{wForm.docUploaded?"Documents Uploaded ✓":"Tap to upload documents"}</div>
+                    <div style={{ fontSize:11, color:C.muted, marginTop:4 }}>Citizenship Card + Face Photo</div>
+                  </div>
+                  <div style={{ display:"flex", gap:8 }}>
+                    <button style={{ ...S.btnS, flex:"0 0 auto", padding:"12px 18px" }} onClick={()=>setWForm(f=>({...f,step:2}))}>←</button>
+                    <button style={{ background:wForm.docUploaded?C.workerGreen:"#D1D5DB", border:"none", color:C.white, padding:"12px 0", borderRadius:12, fontSize:14, fontWeight:800, cursor:wForm.docUploaded?"pointer":"not-allowed", fontFamily:"inherit", flex:1 }} onClick={()=>wForm.docUploaded&&setWForm(f=>({...f,step:4}))}>Next →</button>
+                  </div>
+                </>
+              )}
+              {WStep===4 && (
+                <>
+                  {SUB_PLANS.map(plan => (
+                    <div key={plan.id} style={{ background:wForm.plan===plan.id?plan.bg:C.white, border:`${wForm.plan===plan.id?2:1}px solid ${wForm.plan===plan.id?plan.color:C.border}`, borderRadius:16, padding:16, marginBottom:10, cursor:"pointer" }} onClick={()=>setWForm(f=>({...f,plan:plan.id}))}>
+                      <div style={{ fontSize:15, fontWeight:800, color:plan.color }}>{plan.name} {plan.recommended && <span style={{ fontSize:10, background:plan.color, color:C.white, padding:"2px 7px", borderRadius:10, marginLeft:6 }}>Best</span>}</div>
+                      <div style={{ fontSize:18, fontWeight:800, color:C.text }}>{fmt(plan.price)}<span style={{ fontSize:11, color:C.muted }}>/month · 🎉 3 months FREE</span></div>
+                    </div>
+                  ))}
+                  <div style={{ display:"flex", gap:8 }}>
+                    <button style={{ ...S.btnS, flex:"0 0 auto", padding:"12px 18px" }} onClick={()=>setWForm(f=>({...f,step:3}))}>←</button>
+                    <button style={{ background:C.workerGreen, border:"none", color:C.white, padding:"13px 0", borderRadius:13, fontSize:15, fontWeight:800, cursor:"pointer", fontFamily:"inherit", flex:1 }} onClick={()=>setObStep(5)}>🚀 Submit</button>
+                  </div>
+                </>
+              )}
+            </div>
+            <div style={{ height:40 }} />
+          </div>
+        );
+      }
+      if (obStep === 5) return (
+        <div style={{ minHeight:"100vh", background:C.cream, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", padding:"40px 24px", textAlign:"center" }}>
+          <div style={{ fontSize:80, marginBottom:16 }}>{role==="worker"?"📋":"🎉"}</div>
+          <div style={{ fontSize:24, fontWeight:800, color:C.text, marginBottom:8 }}>{role==="worker"?"Application Submitted!":"Welcome to GharSewa!"}</div>
+          <div style={{ fontSize:14, color:C.muted, lineHeight:1.8, marginBottom:30, maxWidth:320 }}>
+            {role==="worker" ? "We'll verify your documents within 24 hours." : `Welcome, ${form.name}! Browse services and rent spaces across Kathmandu.`}
+          </div>
+          <button style={{ background:role==="worker"?C.workerGreen:C.red, border:"none", color:C.white, padding:"14px 40px", borderRadius:14, fontSize:16, fontWeight:800, cursor:"pointer", fontFamily:"inherit", width:"100%", maxWidth:340 }} onClick={role==="worker" ? completeWorkerSignup : completeCustomerSignup}>
+            {role==="worker" ? "👷 Open Worker Dashboard →" : "🏠 Explore GharSewa →"}
+          </button>
+        </div>
+      );
+      return null;
+    };
+    return (
+      <div style={{ fontFamily:"'Mukta','Noto Sans Devanagari',sans-serif", maxWidth:430, margin:"0 auto", minHeight:"100vh" }}>
+        <link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;700;800&display=swap" rel="stylesheet" />
+        {renderOnboarding()}
+      </div>
+    );
+  }
+
+  // ─── CUSTOMER APP ─────────────────────────────────────────────────────────
+  const moreScreensList = ["more","loyalty","referral","support","faq"];
+  const navItems = [
+    { id:"home",      icon:"🔍", lbl:"Browse" },
+    { id:"dashboard", icon:"📋", lbl:"My Space" },
+    { id:"notifs",    icon:"🔔", lbl:"Alerts", badge:unread },
+    { id:"more",      icon:"⚙️", lbl:"More" },
+  ];
+  const getNavActive = id => {
+    if (id==="home")      return ["home","profile","booking","bookingSuccess","rentalDetail","rentalBooking","rentalSuccess"].includes(screen);
+    if (id==="dashboard") return ["dashboard","invoice","cancel","review"].includes(screen);
+    if (id==="notifs")    return screen==="notifs";
+    if (id==="more")      return moreScreensList.includes(screen);
+    return false;
+  };
+
+  const headerBg = ["rentalDetail","rentalBooking","rentalSuccess"].includes(screen) || (screen==="home" && homeTab==="rentals")
+    ? `linear-gradient(135deg,${C.rentalPrimary},${C.rentalDark})`
+    : `linear-gradient(135deg,${C.red},${C.redL})`;
+
+  return (
+    <div style={S.app}>
+      <link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;700;800&display=swap" rel="stylesheet" />
+
+      {/* Header */}
+      <div style={{ ...S.header, background:headerBg }}>
+        <div style={{ fontSize:18, fontWeight:800, color:C.white, cursor:"pointer" }} onClick={()=>setScreen("home")}>
+          GharSewa 🏠
+        </div>
+        <div style={{ display:"flex", gap:7 }}>
+          <button style={{ background:"rgba(255,255,255,.2)", border:"none", color:C.white, padding:"5px 10px", borderRadius:20, fontSize:12, cursor:"pointer", fontFamily:"inherit" }} onClick={()=>setLang(l=>l==="en"?"ne":"en")}>
+            {ln?"🇳🇵 NE":"🇬🇧 EN"}
+          </button>
+        </div>
+      </div>
+
+      {/* Content */}
+      <div style={{ paddingBottom:82 }}>
+        {screen==="home"            && renderHome()}
+        {screen==="profile"         && renderProfile()}
+        {screen==="booking"         && renderBooking()}
+        {screen==="bookingSuccess"  && renderBookingSuccess()}
+        {screen==="cancel"          && renderCancel()}
+        {screen==="review"          && renderReview()}
+        {screen==="dashboard"       && renderDashboard()}
+        {screen==="invoice"         && renderInvoice()}
+        {screen==="notifs"          && renderNotifs()}
+        {screen==="loyalty"         && renderLoyalty()}
+        {screen==="referral"        && renderReferral()}
+        {screen==="support"         && renderSupport()}
+        {screen==="faq"             && renderFAQ()}
+        {screen==="more"            && renderMore()}
+        {screen==="rentalDetail"    && renderRentalDetail()}
+        {screen==="rentalBooking"   && renderRentalBooking()}
+        {screen==="rentalSuccess"   && renderRentalSuccess()}
+      </div>
+
+      {/* Bottom Nav */}
+      <div style={{ position:"fixed", bottom:0, left:"50%", transform:"translateX(-50%)", width:"100%", maxWidth:430, background:C.white, borderTop:`1px solid ${C.border}`, display:"flex", zIndex:500 }}>
+        {navItems.map(item => {
+          const active = getNavActive(item.id);
+          return (
+            <button key={item.id} style={{ flex:1, display:"flex", flexDirection:"column", alignItems:"center", gap:2, padding:"9px 0", cursor:"pointer", border:"none", background:"none", color:active?C.red:C.muted, position:"relative" }}
+              onClick={() => {
+                if (item.id==="home")      setScreen("home");
+                if (item.id==="dashboard") { setDashTab("bookings"); setScreen("dashboard"); }
+                if (item.id==="notifs")    setScreen("notifs");
+                if (item.id==="more")      setScreen("more");
+              }}>
+              <span style={{ fontSize:20 }}>{item.icon}</span>
+              {item.badge > 0 && <span style={{ position:"absolute", top:6, left:"50%", transform:"translateX(4px)", background:C.red, color:C.white, fontSize:9, fontWeight:800, borderRadius:10, padding:"1px 5px", minWidth:16, textAlign:"center" }}>{item.badge}</span>}
+              <span style={{ fontSize:9, fontWeight:600 }}>{item.lbl}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+    // Mount the app
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<GharSewa />);
+  </script>
+</body>
+</html>
